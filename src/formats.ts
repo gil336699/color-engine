@@ -15,7 +15,7 @@ export type CmykOf = (s: Swatch) => readonly [number, number, number, number] | 
 export function slugs(list: readonly Swatch[]): string[] {
   const seen = new Map<string, number>()
   return list.map((s, i) => {
-    const base = (s.name || `color-${i + 1}`).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `color-${i + 1}`
+    const base = (s.name || `color-${i + 1}`).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `color-${i + 1}`
     const k = (seen.get(base) ?? 0) + 1
     seen.set(base, k)
     return k === 1 ? base : `${base}-${k}`
@@ -28,7 +28,16 @@ export function oklchCss(s: Swatch): string {
   return `oklch(${(s.lch.l * 100).toFixed(2)}% ${s.lch.c.toFixed(4)} ${h})`
 }
 
-const header = (p: ExportPalette, c = '/*', e = ' */') => `${c} ${p.name} · Color Studio · ${p.colors.length} colours${e}\n`
+/**
+ * A name as one safe line for text files: no line breaks or control characters (a name could otherwise end a // comment
+ * and run as code in a Tailwind config, or add a colour to a GIMP file), and no comment marks that would end a CSS
+ * comment early.
+ */
+export function oneLine(text: string, max = 80): string {
+  return text.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/\*\//g, '* /').replace(/\/\*/g, '/ *').replace(/\s+/g, ' ').trim().slice(0, max)
+}
+
+const header = (p: ExportPalette, c = '/*', e = ' */') => `${c} ${oneLine(p.name)} · Color Studio · ${p.colors.length} colours${e}\n`
 
 /** CSS custom properties: hex for every browser, OKLCH where supported (exact for wide-gamut colours). */
 export function toCss(p: ExportPalette, prefix = 'color'): string {
@@ -77,13 +86,13 @@ export function toGpl(p: ExportPalette): string {
   const rows = p.colors.map((s) => {
     const rgb = parseHex(s.hex) ?? [0, 0, 0]
     const b = rgb.map((v) => String(Math.round(v * 255)).padStart(3, ' '))
-    return `${b.join(' ')}\t${s.name || s.hex}`
+    return `${b.join(' ')}\t${oneLine(s.name || s.hex, 60)}`
   })
-  return `GIMP Palette\nName: ${p.name}\nColumns: ${Math.min(8, p.colors.length)}\n#\n${rows.join('\n')}\n`
+  return `GIMP Palette\nName: ${oneLine(p.name) || 'Palette'}\nColumns: ${Math.min(8, p.colors.length)}\n#\n${rows.join('\n')}\n`
 }
 
 /** Plain hex list, one per line, with names. */
-export const toText = (p: ExportPalette): string => `${p.colors.map((s) => `${s.hex}  ${s.name}${s.role ? ` (${s.role})` : ''}`).join('\n')}\n`
+export const toText = (p: ExportPalette): string => `${p.colors.map((s) => `${s.hex}  ${oneLine(s.name, 60)}${s.role ? ` (${oneLine(s.role, 60)})` : ''}`).join('\n')}\n`
 
 class Bytes {
   private parts: number[] = []

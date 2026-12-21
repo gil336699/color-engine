@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { generate } from './generate'
 import { docSwatches, parsePalette, parseShare, shareHash, toDoc, PALETTE_SCHEMA } from './palette-file'
+import { parseHex, rgbToOklch } from './spaces'
 
 describe('palette file', () => {
   const list = generate({ rule: 'value-plan', seed: 255, n: 5 })
@@ -81,5 +82,21 @@ describe('palette file', () => {
     const back = parseShare(shareHash(doc))
     expect(back?.colors[0]?.role).toBe('accent')
     expect(back?.colors.map((c) => !!c.locked).slice(0, 3)).toEqual([true, false, true])
+  })
+  it('colour values in files are checked: impossible or contradicting OKLCH is dropped', () => {
+    // The OKLCH list is written as raw text, as a file would hold it (1e999 reads as Infinity).
+    const doc = (oklch: string) => `{"schema":"${PALETTE_SCHEMA}","version":1,"name":"X","gamut":"p3","colors":[{"hex":"#3a7bd5","oklch":${oklch}}]}`
+    const kept = (oklch: unknown) => { const p = parsePalette(doc(typeof oklch === 'string' ? oklch : JSON.stringify(oklch))); return p.ok ? p.doc.colors[0]?.oklch !== undefined : 'error' }
+    const real = rgbToOklch(parseHex('#3a7bd5')!)
+    expect(kept([real.l, real.c, real.h])).toBe(true)
+    expect(kept('[1e999, 0.1, 250]')).toBe(false)
+    expect(kept([0.5, -0.1, 250])).toBe(false)
+    expect(kept([0.9, 0.05, 90])).toBe(false)
+  })
+  it('GIMP: an empty name line is not filled from the next line, and RGBA rows keep clean names', () => {
+    const p = parsePalette('GIMP Palette\nName:\nColumns: 2\n#\n10 20 30\tA\n')
+    expect(p.ok && p.doc.name).not.toMatch(/Columns/)
+    const q = parsePalette('GIMP Palette\nChannels: RGBA\nName: Y\n#\n10 20 30 255\tA\n')
+    expect(q.ok && q.doc.colors[0]?.name).toBe('A')
   })
 })

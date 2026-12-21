@@ -58,6 +58,12 @@ export function cleanRecipe(raw: unknown): { recipe?: Recipe; unknown?: string }
   return { recipe: r as unknown as Recipe }
 }
 
+/** Does an OKLCH colour fit to the given hex in sRGB, within one step per channel? */
+function agrees(hex: string, lch: { l: number; c: number; h: number }): boolean {
+  const a = parseHex(hex), b = parseHex(toHex(fit(lch, 'srgb')))
+  return !!a && !!b && a.every((v, i) => Math.abs(v - (b[i] as number)) <= 1.5 / 255)
+}
+
 const notes = (...list: (string | undefined)[]): { note?: string } => {
   const t = list.filter(Boolean).join(' ')
   return t ? { note: t } : {}
@@ -106,7 +112,9 @@ function checkDoc(o: Record<string, unknown>): Parsed {
     const cc = c as Record<string, unknown> | null
     if (!cc || !isHex(cc.hex)) return { ok: false, error: 'A colour in this file has no valid hex value (like #3a7bd5).' }
     const w: unknown[] | null = Array.isArray(cc.oklch) ? (cc.oklch as unknown[]) : null
-    const ok = !!w && w.length === 3 && typeof w[0] === 'number' && typeof w[1] === 'number'
+    // OKLCH is kept only when it is a real colour that agrees with the hex (its sRGB fit is the hex, within a step).
+    const ok = !!w && w.length === 3 && num(w[0], 0, 1) && num(w[1], 0, 0.5) && (w[2] === null || num(w[2], -1e4, 1e4))
+      && agrees(cc.hex as string, { l: w[0] as number, c: w[1] as number, h: typeof w[2] === 'number' ? w[2] : NaN })
     colors.push({
       hex: cc.hex.toLowerCase() as Hex,
       ...(typeof cc.name === 'string' ? { name: cc.name.slice(0, 60) } : {}),
@@ -146,10 +154,11 @@ export function parsePalette(text: string): Parsed {
     } catch { /* not JSON: fall through to text */ }
   }
   if (/^GIMP Palette/.test(t)) {
-    const name = /^Name:\s*(.+)$/m.exec(t)?.[1]?.trim()
+    const name = /^Name:[ \t]*(\S.*)$/m.exec(t)?.[1]?.trim()
+    const rgba = /^Channels:[ \t]*RGBA/m.test(t)
     const hexes: string[] = [], names: string[] = []
     for (const line of t.split(/\r?\n/)) {
-      const m = /^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})(?:\s+(.*))?$/.exec(line)
+      const m = (rgba ? /^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})\s+\d{1,3}(?:\s+(.*))?$/ : /^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})(?:\s+(.*))?$/).exec(line)
       if (!m) continue
       hexes.push(toHex([Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255]))
       const label = (m[4] ?? '').trim()
@@ -175,7 +184,7 @@ export function shareHash(doc: PaletteDoc): string {
   if (doc.gamut !== 'srgb') q.set('g', doc.gamut)
   const wide = doc.colors.map((c) => (c.oklch ? `${c.oklch[0]},${c.oklch[1]},${c.oklch[2] ?? ''}` : '')).join(';')
   if (wide.replace(/;/g, '')) q.set('o', wide)
-  const names = doc.colors.map((c) => c.name ?? '').join('~')
+  const names = doc.colors.map((c) => (c.name ?? '').replace(/~/g, '-')).join('~')
   if (names.replace(/~/g, '')) q.set('c', names)
   const roles = doc.colors.map((c) => c.role ?? '').join('~')
   if (roles.replace(/~/g, '')) q.set('ro', roles)

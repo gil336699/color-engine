@@ -5,7 +5,7 @@
 // The checks below measure each effect in numbers, so the app can show them rather than claim them.
 import { deltaE2000 } from './difference'
 import { fit } from './gamut'
-import { slugs, oklchCss, type ExportPalette } from './formats'
+import { oneLine, slugs, oklchCss, type ExportPalette } from './formats'
 import { linearToOklab, oklabToLab, oklabToOklch, oklchToOklab, toHex, toLinear, valueOf } from './spaces'
 import type { Gamut, Hex, Lab, Oklch, Rgb } from './types'
 
@@ -123,13 +123,13 @@ const pct = (i: number, n: number) => `${+((i / (n - 1)) * 100).toFixed(2)}%`
  */
 export function toCssGradient(p: ExportPalette, o: GradientOptions = {}): string {
   const space = o.space ?? 'oklab', angle = o.angle ?? 90, samples = o.samples ?? 17
-  if (p.colors.length < 2) return `/* ${p.name} · Color Studio: a gradient needs two colours or more. */\n`
+  if (p.colors.length < 2) return `/* ${oneLine(p.name)} · Color Studio: a gradient needs two colours or more. */\n`
   const stops = p.colors.map((s) => s.lch)
   const id = slugs([{ lch: stops[0] as Oklch, hex: '#000000', name: p.name }])[0] ?? 'palette'
   const hexes = gradientHexes(stops, samples, space, p.gamut)
   const fallback = hexes.map((h, i) => `${h} ${pct(i, hexes.length)}`).join(', ')
   const modern = p.colors.map((s, i) => `${oklchCss(s)} ${pct(i, p.colors.length)}`).join(', ')
-  return `/* ${p.name} · Color Studio · gradient blended in ${MIX_SPACES[space].label} */\n`
+  return `/* ${oneLine(p.name)} · Color Studio · gradient blended in ${MIX_SPACES[space].label} */\n`
     + `.gradient-${id} {\n`
     + `  /* Older browsers: ${samples} stops sampled along the same blend */\n`
     + `  background-image: linear-gradient(${angle}deg, ${fallback});\n`

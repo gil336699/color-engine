@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { generate } from './generate'
-import { oklchCss, slugs, toAco, toAse, toCss, toDtcg, toGpl, toSvgCard, toTailwind4, type ExportPalette } from './formats'
+import { oklchCss, oneLine, slugs, toAco, toAse, toCss, toDtcg, toGpl, toScss, toSvgCard, toTailwind3, toTailwind4, type ExportPalette } from './formats'
 import { parsePalette } from './palette-file'
 
 const p: ExportPalette = { name: 'Dusk', gamut: 'srgb', colors: generate({ rule: 'value-plan', seed: 255, n: 5 }) }
@@ -64,5 +64,22 @@ describe('exports', () => {
     const svg = toSvgCard(p)
     expect(svg).toMatch(/width="[\d.]+mm"/)
     for (const c of p.colors) expect(svg).toContain(c.name)
+  })
+})
+
+describe('names are safe in text files', () => {
+  const evil = { ...p, name: "Dusk\nconsole.log('INJECTED')// */ body{display:none} /*" }
+  it('a name cannot end a comment or start a new line', () => {
+    for (const text of [toCss(evil), toScss(evil), toTailwind3(evil), toTailwind4(evil), toGpl(evil)]) {
+      // The whole name stays on the one line that holds it.
+      const line = text.split('\n').find((l) => l.includes('Dusk')) ?? ''
+      expect(line).toContain('INJECTED')
+      expect(text).not.toMatch(/^console\.log/m)
+      expect(text.split('*/').length).toBeLessThanOrEqual(text.split('/*').length)
+    }
+    expect(oneLine('a\r\nb\u2028c */ d')).toBe('a b c * / d')
+  })
+  it('accented names keep their letters in ids', () => {
+    expect(slugs([{ ...p.colors[0]!, name: "Café crème" }])[0]).toBe('cafe-creme')
   })
 })
