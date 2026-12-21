@@ -36,7 +36,7 @@ export interface Recipe {
 }
 
 export const RULE_NAMES: Record<Rule, string> = {
-  'value-plan': 'Value plan', sunflower: 'Sunflower', harmony: 'Harmony', data: 'Data', 'value-series': 'Value series', accent: 'Accent set',
+  'value-plan': 'Value plan', sunflower: 'Sunflower', harmony: 'Harmony', data: 'Chart colours', 'value-series': 'Value series', accent: 'Accent set',
 }
 
 const norm = (h: number) => ((h % 360) + 360) % 360
@@ -101,9 +101,9 @@ function triple(p: Oklch, gamut: Gamut): [Oklab, Oklab, Oklab] {
 const tripleDistance = (a: [Oklab, Oklab, Oklab], b: [Oklab, Oklab, Oklab]) => Math.min(deltaEOK(a[0], b[0]), deltaEOK(a[1], b[1]), deltaEOK(a[2], b[2]))
 
 /**
- * Categorical chart colours: farthest-point picking from a grid of hues and four values (L* 42 to 80, as Colorgorical
- * keeps colours visible on black and white), each new colour as far as possible from the picked ones for normal,
- * deutan and protan viewers at once. Dark yellows (olive) are discounted, as in Colorgorical.
+ * Categorical chart colours: greedy farthest-point picking from a grid of hues and four values (L* 42 to 80, kept
+ * visible on black and white in the spirit of Colorgorical), each new colour as far as it can be from the picked ones
+ * for normal, deutan and protan viewers at once. Dark yellows (olive) are discounted, also in Colorgorical's spirit.
  */
 function categorical(r: Recipe, rand: () => number, gamut: Gamut): Plan {
   const pool: { lch: Oklch; t: [Oklab, Oklab, Oklab]; tau: number }[] = []
@@ -218,12 +218,20 @@ export function renamed(list: readonly Swatch[], locked: readonly (Swatch | null
 /** One honest line about the rule itself, with its evidence grade, for the "why" panel. */
 export function ruleNote(r: Recipe): { sentence: string; grade: 'A' | 'B' | 'C' | 'maths' | 'tradition' } {
   switch (r.rule) {
-    case 'value-plan': return { sentence: 'Values step evenly from light to dark, planned before hue, as painters plan. Hues turn by the golden angle so colours next in value differ in hue.', grade: 'A' }
+    case 'value-plan': {
+      const k = r.families === undefined ? r.n : Math.max(1, Math.min(r.n, Math.round(r.families)))
+      const hues = k >= r.n ? 'Hues turn by the golden angle, so neighbours in value differ in hue.'
+        : k === 1 ? 'All colours share one hue family.'
+          : `Hues cycle through ${k} families, spaced by the golden angle.`
+      return { sentence: `Value carries shape and depth, so values are planned first and step evenly from light to dark. ${hues}`, grade: 'A' }
+    }
     case 'sunflower': return { sentence: 'Spread with the golden angle, the rule sunflowers use to pack seeds without gaps. It spaces colours evenly; it does not make them prettier by itself.', grade: 'maths' }
-    case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. Studies support similar hues (analogous); they do not find complementary, split or triadic sets more harmonious. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
+    case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. Studies support similar hues (analogous); no study has found complementary, split, triad or square sets more harmonious. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
     case 'data': return r.data === 'categorical' || r.data === undefined
-      ? { sentence: 'Each colour is picked to be as far as possible from the others for normal and red–green colour-blind viewers at once, as Colorgorical and Paul Tol do.', grade: 'A' }
-      : { sentence: 'Lightness changes steadily, so order reads even in grayscale, as ColorBrewer and viridis do.', grade: 'A' }
+      ? { sentence: 'Each new colour is picked to be far from the others, for normal and red–green colour-blind viewers at once. Colorgorical picks far-apart colours in a similar way; Paul Tol checks colour-blind views.', grade: 'A' }
+      : r.data === 'diverging'
+        ? { sentence: 'Two hues meet at a light middle, and lightness falls toward both ends, as in ColorBrewer\'s diverging sets. In grayscale the two sides look alike, so the hues tell them apart.', grade: 'A' }
+        : { sentence: 'Lightness changes steadily, so order reads even in grayscale, as ColorBrewer and viridis do.', grade: 'A' }
     case 'value-series': return { sentence: 'Warm light, cool shadow: lights lean toward orange and shadows toward blue. It follows daylight (sun warm, sky blue) but flips under other light.', grade: 'B' }
     case 'accent': return { sentence: 'Mostly calm neutrals with one loud accent opposite in hue: the accent draws the eye because it is the one different thing. The 60-30-10 split is a rule of thumb with no study behind it.', grade: 'tradition' }
   }

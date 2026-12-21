@@ -97,7 +97,7 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any'): Reason[
     const n = closest(list, 'normal')
     out.push({
       id: 'distinct', label: 'Closest pair', value: n.d, text: fmt(n.d), verdict: verdict(n.d, 0.08, 0.04), pair: n.pair,
-      sentence: `The closest pair, ${name(n.pair[0])} and ${name(n.pair[1])}, are ${fmt(n.d)} apart, about ${steps(n.d)} just-noticeable steps.${n.d < 0.04 ? ' Side by side they can be told apart, but not in small marks or far apart.' : ''}`,
+      sentence: `The closest pair, ${name(n.pair[0])} and ${name(n.pair[1])}, are ${fmt(n.d)} apart, about ${steps(n.d)} just-noticeable steps.${n.d < JND ? ' They are less than one just-noticeable step apart. Most people will see them as the same colour.' : n.d < 0.04 ? ' Side by side they can be told apart, but not in small marks or far apart.' : ''}`,
       grade: 'standard', source: 'ΔEOK, CSS Color 4 (one step ≈ 0.02)',
     })
 
@@ -109,14 +109,14 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any'): Reason[
         ? `As a ${rg.who} may see it, the closest pair, ${name(rg.pair[0])} and ${name(rg.pair[1])}, are still ${fmt(rg.d)} apart.`
         : `A ${rg.who} may confuse ${name(rg.pair[0])} and ${name(rg.pair[1])} (only ${fmt(rg.d)} apart). Change one of them in value, not only in hue.`,
       grade: 'A', source: 'Simulation: Viénot, Brettel & Mollon 1999; practice: Tol 2021, Crameri et al. 2020',
-      population: 'About 8 % of men of European ancestry and 4–6.5 % of men of Chinese and Japanese ancestry',
+      population: 'About 8 % of men of European ancestry, 4–6.5 % of men of Chinese and Japanese ancestry, and about 0.4 % of women',
     })
 
     const t = closest(list, 'tritan')
     out.push({
       id: 'tritan', label: 'Blue–yellow colour blind', value: t.d, text: fmt(t.d), verdict: t.d >= 0.04 ? 'info' : 'fair', pair: t.pair,
       sentence: `As a tritanope may see it, the closest pair, ${name(t.pair[0])} and ${name(t.pair[1])}, are ${fmt(t.d)} apart.`,
-      grade: 'A', source: 'Simulation: Brettel, Viénot & Mollon 1997', population: 'Rare: about 1 in 10,000 people or fewer',
+      grade: 'A', source: 'Simulation: Brettel, Viénot & Mollon 1997', population: 'Inherited forms are rare (about 1 in 10,000 or fewer); blue–yellow loss with age or eye disease is more common',
     })
 
     const lum = list.map((s) => luminance(rgbOf(s)))
@@ -136,13 +136,15 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any'): Reason[
   if (list.length >= 3 && fam > 0) {
     out.push({
       id: 'hue-families', label: 'Hue families', value: fam, text: `${fam}`,
-      verdict: use === 'data' ? 'info' : fam <= 3 ? 'good' : fam === 4 ? 'fair' : 'weak',
+      verdict: use === 'data' ? 'info' : fam === 1 ? 'info' : fam <= 3 ? 'good' : fam === 4 ? 'fair' : 'weak',
       sentence: use === 'data'
         ? `${fam} hue families. In chart colours, many hues help tell categories apart.`
-        : fam <= 3
-          ? `${fam === 1 ? 'One hue family' : `${fam} hue families`}, plus any neutrals. In ratings of thousands of online palettes, 2 to 3 hues did best.`
-          : `${fam} hue families. In ratings of thousands of online palettes, 2 to 3 hues did best; try fewer.`,
-      grade: 'B', source: 'O\'Donovan, Agarwala & Hertzmann 2011', population: 'Adobe Kuler and COLOURlovers users; 1,000 MTurk raters',
+        : fam === 1
+          ? 'One hue family, plus any neutrals: calm and unified. Kuler users rated one-hue themes a little lower than 2 or 3 hues.'
+          : fam <= 3
+            ? `${fam} hue families, plus any neutrals. On Adobe Kuler, themes with 2 or 3 hues were rated best.`
+            : `${fam} hue families. On Adobe Kuler, themes with 2 or 3 hues were rated best, and with more hues ratings fell; try fewer.`,
+      grade: 'B', source: 'O\'Donovan, Agarwala & Hertzmann 2011', population: 'Adobe Kuler users (the 2–3 hue result); about 1,000 MTurk raters, mostly from India and the USA',
     })
   }
   return out

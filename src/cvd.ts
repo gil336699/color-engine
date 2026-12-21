@@ -20,7 +20,7 @@ const clip = (v: number) => Math.min(1, Math.max(0, v))
 /**
  * How a colour may look with a colour-vision deficiency. `severity` 0 to 1 blends with normal vision in linear RGB
  * (a common approximation for anomalous trichromacy that has not been validated in experiments).
- * 'achroma' is luminance only, as a monochrome print or rod vision without colour would show it.
+ * 'achroma' is luminance only, as a monochrome print would show it (rod vision differs: it makes reds much darker).
  */
 export function simulate(rgb: Rgb, vision: Vision, severity = 1): Rgb {
   if (vision === 'normal' || severity <= 0) return rgb

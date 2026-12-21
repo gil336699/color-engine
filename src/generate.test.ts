@@ -59,6 +59,19 @@ describe('value plan', () => {
   })
 })
 
+describe('rule notes match what the rule does', () => {
+  it('value plan names its hue families', () => {
+    const base: Recipe = { rule: 'value-plan', seed: 1, n: 6 }
+    expect(ruleNote(base).sentence).toContain('golden angle, so neighbours')
+    expect(ruleNote({ ...base, families: 1 }).sentence).toContain('one hue family')
+    expect(ruleNote({ ...base, families: 3 }).sentence).toContain('cycle through 3 families')
+  })
+  it('diverging gets its own note: the two sides look alike in grayscale', () => {
+    expect(ruleNote({ rule: 'data', seed: 1, n: 7, data: 'diverging' }).sentence).toContain('light middle')
+    expect(ruleNote({ rule: 'data', seed: 1, n: 7, data: 'sequential' }).sentence).toContain('order reads')
+  })
+})
+
 describe('sunflower', () => {
   it('hues turn by the golden angle', () => {
     const p = generate({ rule: 'sunflower', seed: 3, n: 6, hue: 20, strength: 0.5 })

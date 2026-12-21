@@ -24,6 +24,15 @@ describe('scores', () => {
     expect(get(r, 'red-green').verdict).toBe('weak')
     expect(get(r, 'red-green').sentence).toMatch(/confuse/)
   })
+  it('a closest pair below one just-noticeable step is called the same colour', () => {
+    expect(get(scorePalette(pal('#777777 #787878 #202020')), 'distinct').sentence).toContain('same colour')
+    expect(get(scorePalette(pal('#777777 #7f7f7f #202020')), 'distinct').sentence).not.toContain('same colour')
+  })
+  it('one hue family is not marked good: Kuler users rated it lower than 2 or 3', () => {
+    const r = scorePalette(pal('#1d3557 #2f5fb3 #6a8ed8 #9cc9ea'))
+    expect(get(r, 'hue-families').value).toBe(1)
+    expect(get(r, 'hue-families').verdict).not.toBe('good')
+  })
   it('every reason carries a source and a grade', () => {
     for (const x of scorePalette(generate({ rule: 'harmony', seed: 2, n: 5 }))) { expect(x.source.length).toBeGreaterThan(5); expect(x.grade).toBeTruthy() }
   })

@@ -12,7 +12,7 @@ import type { Gamut, Hex, Lab, Oklch, Rgb } from './types'
 export type MixSpace = 'srgb' | 'linear' | 'oklab' | 'oklch'
 
 export const MIX_SPACES: Record<MixSpace, { readonly label: string; readonly css: string; readonly note: string }> = {
-  srgb: { label: 'sRGB', css: 'srgb', note: 'Blends the stored numbers, as most apps and SVG do. Between different hues the middle comes out dark and dull; plain greys come out even.' },
+  srgb: { label: 'sRGB', css: 'srgb', note: 'Blends the stored numbers, as most apps and SVG do. Between different hues the middle comes out dark and dull; plain greys come out nearly even.' },
   linear: { label: 'Linear light', css: 'srgb-linear', note: 'Blends light itself, like two overlapping lamps. Physically right for light, but the middle looks too light.' },
   oklab: { label: 'OKLab', css: 'oklab', note: 'A straight line in a perceptual space: the most even steps for most pairs. Opposite hues still pass close to grey, and steps bunch near black.' },
   oklch: { label: 'OKLCH', css: 'oklch', note: 'Keeps chroma and turns the hue the short way round: no grey middle, but it passes through hues neither end has.' },
