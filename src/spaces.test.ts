@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fromLinear, greyOf, isHex, labToOklab, lightnessFor, looksLikeOf, mul, oklabToLab, oklabToRgb, parseHex, rgbToLab, rgbToLabD65, rgbToOklab, rgbToOklch, toHex, toLinear, valueOf, xyzToOklab } from './spaces'
+import { fromLinear, greyOf, isBlueHue, isHex, looksLikeIsRough, labToOklab, lightnessFor, looksLikeOf, mul, oklabToLab, oklabToRgb, parseHex, rgbToLab, rgbToLabD65, rgbToOklab, rgbToOklch, toHex, toLinear, valueOf, xyzToOklab } from './spaces'
 import { LINEAR_SRGB_TO_XYZ, LINEAR_P3_TO_XYZ, XYZ_TO_LINEAR_SRGB } from './constants'
 import type { Vec3 } from './types'
 
@@ -87,6 +87,19 @@ describe('value is CIELAB L*, and how light a colour looks (note 09)', () => {
     expect(looksLikeOf(lch('#00ff00'))).toBeCloseTo(92.52, 1)
     expect(looksLikeOf(lch('#00a651'))).toBeCloseTo(69.06, 1)
     expect(looksLikeOf(lch('#777777'))).toBeCloseTo(valueOf(lch('#777777')), 6)
+  })
+  it('looks-like is marked rough outside the tested colours (L* 30 to 72, chroma up to 87)', () => {
+    expect(looksLikeIsRough(lch('#0000ff'))).toBe(true) // chroma 134
+    expect(looksLikeIsRough(lch('#000080'))).toBe(true) // value 13
+    expect(looksLikeIsRough(lch('#c0504d'))).toBe(false)
+    expect(looksLikeIsRough(lch('#777777'))).toBe(false)
+  })
+  it('one vivid-blue range, 250 to 290 degrees, for the gradient warning and the value series', () => {
+    expect(isBlueHue(264)).toBe(true)
+    expect(isBlueHue(-96)).toBe(true)
+    expect(isBlueHue(249)).toBe(false)
+    expect(isBlueHue(291)).toBe(false)
+    expect(isBlueHue(NaN)).toBe(false)
   })
   it('the grey of a colour has its value', () => {
     for (const hex of ['#ff0000', '#0000ff', '#3f9a7d']) expect(valueOf(greyOf(lch(hex)))).toBeCloseTo(valueOf(lch(hex)), 6)

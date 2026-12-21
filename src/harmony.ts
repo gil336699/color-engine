@@ -1,8 +1,9 @@
 // Predicted colour harmony from the two published models with checked formulas:
 //   Ou, Yuan, Sato et al. (2018), Eq. 5, p. 744: the universal model (CHU), fitted to 166 people in 7 groups.
 //   Ou & Luo (2006), Eq. 11, p. 200: the two-colour model (CH), signs as reprinted in Ou et al. (2011), Appendix B, p. 367.
-// Both take CIELAB relative to the D65 white. A palette scores as the mean of its pairs (Ou et al. 2011, Eq. 1 and 4),
-// tested by the authors on sets of up to three colours. Grade B: lab ratings of flat colour pairs on a grey screen.
+// Both take CIELAB relative to the D65 white. A palette scores as the mean of its pairs (Ou et al. 2011, Eq. 1 and 4).
+// The authors tested that averaging only with the 2006 model, on sets of up to three colours; the 2018 model was fitted
+// on pairs only. Grade B: lab ratings of flat colour pairs on a grey screen.
 // Szabó et al. (2010) is not implemented: its printed formulas cannot be read reliably (research note 07, section 5.2).
 // The 2011 rule for pairs that do not touch (Eq. 6–7) is left out: it is named in patent family US 8,427,498.
 import { oklabToLabD65, oklchToOklab } from './spaces'
@@ -72,7 +73,7 @@ export interface PaletteHarmony {
   /** Pair scores, symmetric, NaN on the diagonal. */
   readonly matrix: readonly (readonly number[])[]
   readonly pairs: number
-  /** The authors tested the averaging on sets of up to three colours. */
+  /** Whether a set this size was tested: averaging pairs only with the 2006 model, up to three colours; the 2018 model on pairs only. */
   readonly tested: boolean
 }
 
@@ -92,10 +93,21 @@ export function paletteHarmony(colors: readonly Oklch[], model: HarmonyModel = '
     if (s < worst.score) worst = { score: s, pair: [i, j] }
     if (s > best.score) best = { score: s, pair: [i, j] }
   }
-  return { mean: count ? sum / count : NaN, worst, best, matrix, pairs: count, tested: n <= 3 }
+  return { mean: count ? sum / count : NaN, worst, best, matrix, pairs: count, tested: model === 'ou2006' ? n <= 3 : n <= 2 }
 }
 
-/** Words for a harmony score. The bands are this app's choice, not the papers'; differences under 0.25 are within the model's error. */
+/** What to say when a palette is bigger than the sets a model was tested on; empty when it was tested. */
+export function harmonyTestNote(model: HarmonyModel, n: number): string {
+  if (model === 'ou2006') return n <= 3 ? '' : 'Averaging pairs was tested on sets of up to three colours.'
+  return n <= 2 ? '' : 'Averaging pairs was tested only with the 2006 model, on three colours.'
+}
+
+/** The error sentence: 0.25 is the 2006 model's error (residual RMS about 0.26, Ou & Luo 2006, Table III); none is published for 2018. */
+export const harmonyErrorNote = (model: HarmonyModel): string => model === 'ou2006'
+  ? 'Differences under 0.25 are within the model\'s error.'
+  : 'Differences under 0.25 are within the 2006 model\'s error; none is published for this one.'
+
+/** Words for a harmony score. The bands are this app's choice, not the papers'; see `harmonyErrorNote` for the error. */
 export function harmonyWords(score: number): string {
   return score < -0.5 ? 'clearly disharmonious' : score < -0.15 ? 'slightly disharmonious' : score <= 0.15 ? 'neutral' : score <= 0.5 ? 'slightly harmonious' : 'clearly harmonious'
 }
@@ -110,6 +122,6 @@ export const HARMONY_MODELS: Record<HarmonyModel, { readonly label: string; read
   ou2006: {
     label: 'Chinese students (2006)',
     source: 'Ou & Luo 2006; pairs averaged as in Ou et al. 2011',
-    population: '17 Chinese students in the UK, most of them colour-science students; checked on 12 people (r = 0.75) and on 51 British and American people for three-colour sets (r = 0.71 to 0.89)',
+    population: '17 Chinese students in the UK, most of them colour-science students; checked on 12 people (r = 0.75) and, averaged over pairs, on 51 to 64 British and American people for three-colour sets (r = 0.71 to 0.89)',
   },
 }

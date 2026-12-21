@@ -6,7 +6,7 @@ import { deltaEOK } from './difference'
 import { cMax, cusp, fit } from './gamut'
 import { namesFor } from './names'
 import { mulberry32 } from './random'
-import { rgbToOklab, rgbToOklch, toHex, toeInv, valueOf } from './spaces'
+import { isBlueHue, rgbToOklab, rgbToOklch, toHex, toeInv, valueOf } from './spaces'
 import type { Gamut, Oklab, Oklch, Swatch } from './types'
 
 /** 360° / φ²: the turn between sunflower seeds (Vogel 1979). Spreads hues evenly with no clumps. */
@@ -180,13 +180,13 @@ function diverging(r: Recipe, base: number, rand: () => number, gamut: Gamut): P
 }
 
 /**
- * Painters: one hue in even value steps, light to dark. Lights lean warm and shadows cool by a few degrees. A blue base
- * keeps its lights unshifted: blue already drifts toward purple as it lightens (Hung & Berns 1995, still 10–33° in OKLab),
- * and the warm lean would push it further the same way.
+ * Painters: one hue in even value steps, light to dark. Lights lean warm and shadows cool by a few degrees. The warm lean
+ * goes the short way to h 70, which for a blue base (`isBlueHue`, 250–290°) turns through purple. Blue already looks more
+ * purple as it lightens (Hung & Berns 1995, still 10–33° in OKLab), so a blue base keeps its lights at the base hue.
  */
 function valueSeries(r: Recipe, base: number, gamut: Gamut): Plan {
   const warm = 70, cool = 265, share = r.strength ?? 0.7
-  const blue = norm(base) >= 235 && norm(base) <= 300
+  const blue = isBlueHue(base)
   const shift = 8, lightShift = blue ? 0 : shift
   const toward = (from: number, to: number, amount: number) => {
     const d = ((to - from + 540) % 360) - 180
@@ -262,13 +262,14 @@ export function ruleNote(r: Recipe): { sentence: string; grade: 'A' | 'B' | 'C' 
       return { sentence: `Value carries shape and depth, so values are planned first and step evenly from light to dark. ${hues}`, grade: 'A' }
     }
     case 'sunflower': return { sentence: 'Spread with the golden angle, the rule sunflowers use to pack seeds without gaps. It spaces colours evenly; it does not make them prettier by itself.', grade: 'maths' }
-    case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. In lab studies, pairs with similar hues and a clear light–dark step were rated most harmonious. Strong opposite hues and triads were rated lower than neighbouring hues, though muted opposites can work; split and square sets were not tested. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
+    case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. In lab studies, similar hues with a clear light–dark step were rated most harmonious. In two screen studies, strong opposite hues and triads were rated lower than neighbouring hues; muted opposites can still work, and one large Budapest study rated near-opposite pairs well. Split and square sets were not tested. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
     case 'data': return r.data === 'categorical' || r.data === undefined
       ? { sentence: 'Each new colour is picked to be far from the others, for normal and red–green colour-blind viewers at once. Colorgorical picks far-apart colours in a similar way; Paul Tol checks colour-blind views.', grade: 'A' }
       : r.data === 'diverging'
         ? { sentence: 'Two hues meet at a light middle, and lightness falls toward both ends, as in ColorBrewer\'s diverging sets. In grayscale the two sides look alike, so the hues tell them apart.', grade: 'A' }
         : { sentence: 'Lightness changes steadily, so order reads even in grayscale, as ColorBrewer and viridis do.', grade: 'A' }
-    case 'value-series': return { sentence: 'Warm light, cool shadow: lights lean toward orange and shadows toward blue. It follows daylight (sun warm, sky blue) but flips under other light.', grade: 'B' }
+    case 'value-series': return { sentence: 'Warm light, cool shadow: lights lean toward orange and shadows toward blue. It follows daylight (sun warm, sky blue) but flips under other light.'
+      + (isBlueHue(r.hue ?? mulberry32(r.seed)() * 360) ? ' With a blue base the lights keep the base hue, because blue already looks more purple as it gets lighter (Hung & Berns 1995).' : ''), grade: 'B' }
     case 'accent': return { sentence: 'Mostly calm neutrals with one loud accent opposite in hue: the accent draws the eye because it is the one different thing. The 60-30-10 split is a rule of thumb with no study behind it.', grade: 'tradition' }
   }
 }

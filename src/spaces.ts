@@ -95,7 +95,8 @@ export function labToXyzD50(lab: Lab): Vec3 {
 }
 /**
  * CIELAB relative to the D65 white, with no adaptation. The harmony and emotion models (Ou et al.) were fitted to colours
- * measured on D65-like displays, so they take this Lab, not the D50 Lab above (which moves their scores by up to 0.13).
+ * measured on D65-like displays, so they take this Lab, not the D50 Lab above (which would move harmony scores by up to
+ * 0.13 and warm–cool by up to 0.7 for blues).
  */
 export function xyzD65ToLab(xyz: Vec3): Lab {
   const f = (t: number) => (t > LAB_EPSILON ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116)
@@ -138,7 +139,7 @@ export function toHex(rgb: Rgb): Hex {
 
 const K1 = 0.206, K2 = 0.03, K3 = (1 + K1) / (1 + K2)
 /**
- * Ottosson's toe: OKLab L to L_r, which matches CIELAB L* / 100 for greys. It is the starting guess when a generator
+ * Ottosson's toe: OKLab L to L_r, close to CIELAB L* / 100 for greys (within about 1 above L* 20, 2–3 off near black). It is the starting guess when a generator
  * solves for a value, and the ruler for 3D heights; for colours, use `valueOf`.
  */
 export const toe = (l: number): number => 0.5 * (K3 * l - K1 + Math.sqrt((K3 * l - K1) ** 2 + 4 * K2 * K3 * l))
@@ -151,14 +152,15 @@ export const luminanceOf = (p: Oklch): number => oklabToXyz(oklchToOklab(p))[1]
 export const lstarOfY = (y: number): number => (y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (y * 24389) / 27)
 /**
  * A colour's value on a 0 to 100 scale: CIELAB L*, what a black-and-white photo shows and what Munsell value measures
- * (value ≈ L* / 10 within 0.11 of a step for every chip). It depends on luminance only, by design.
+ * (value ≈ L* / 10, within about 0.1 of a step for greys and real chips). It depends on luminance only, by design.
  */
 export const valueOf = (p: Oklch): number => lstarOfY(luminanceOf(p))
 /**
- * How light a colour looks beside greys (the Helmholtz–Kohlrausch effect): vivid colours look lighter than their value,
- * reds and blues most. Fairchild & Pirrotta (1991), Eqs. 3, 6–7 and 9–10, in CIELAB with the D65 white:
- * L** = L* + (2.5 − 0.025 L*)(0.116 |sin((h − 90°) / 2)| + 0.085) C*. Fitted on chroma up to about 87 and L* 30–72; beyond
- * that (pure blue, magenta) it is an estimate.
+ * How light a colour looks beside greys (the Helmholtz–Kohlrausch effect): vivid colours look lighter than their value.
+ * Strongest for blues, purples and magentas, then reds; weakest for yellow. Fairchild & Pirrotta (1991), Eqs. 7, 9 and
+ * 10, in CIELAB with the D65 white: L** = L* + (2.5 − 0.025 L*)(0.116 |sin((h − 90°) / 2)| + 0.085) C*. Fitted on tiles
+ * near L* 60 and tested on Munsell papers of L* 30–72 and chroma up to 87; beyond that (see `looksLikeIsRough`) it is
+ * an estimate.
  */
 export function looksLikeOf(p: Oklch): number {
   const [L, a, b] = oklabToLabD65(oklchToOklab(p))
@@ -166,6 +168,16 @@ export function looksLikeOf(p: Oklch): number {
   const h = Math.atan2(b, a)
   return L + (2.5 - 0.025 * L) * (0.116 * Math.abs(Math.sin((h - Math.PI / 2) / 2)) + 0.085) * c
 }
+/** True when "looks like" is a rough estimate: darker (L* < 30) or more vivid (C* > 90) than the colours it was tested on. */
+export function looksLikeIsRough(p: Oklch): boolean {
+  const [L, a, b] = oklabToLabD65(oklchToOklab(p))
+  return L < 30 || Math.hypot(a, b) > 90
+}
+/**
+ * Vivid-blue hues in OKLCH, 250° to 290°: Hung & Berns' blue (h 266) and sRGB blue (264), with room either side. Blue
+ * looks more purple as it lightens at the same hue angle; the gradient warning and the value series share this range.
+ */
+export const isBlueHue = (h: number): boolean => Number.isFinite(h) && ((h % 360) + 360) % 360 >= 250 && ((h % 360) + 360) % 360 <= 290
 /** The grey with the same value (luminance) as a colour, as OKLCH. A grey's OKLab L is ∛Y. */
 export const greyOf = (p: Oklch): Oklch => ({ l: Math.cbrt(Math.max(0, luminanceOf(p))), c: 0, h: NaN })
 /** The OKLab L that gives a colour a value (L*), keeping its chroma and hue: bisection, to within 0.01 of the value. */

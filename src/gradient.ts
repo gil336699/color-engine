@@ -6,7 +6,7 @@
 import { deltaE2000 } from './difference'
 import { fit } from './gamut'
 import { oneLine, slugs, oklchCss, type ExportPalette } from './formats'
-import { linearToOklab, oklabToLab, oklabToOklch, oklchToOklab, toHex, toLinear, valueOf } from './spaces'
+import { isBlueHue, linearToOklab, oklabToLab, oklabToOklch, oklchToOklab, toHex, toLinear, valueOf } from './spaces'
 import type { Gamut, Hex, Lab, Oklch, Rgb } from './types'
 
 export type MixSpace = 'srgb' | 'linear' | 'oklab' | 'oklch'
@@ -166,13 +166,13 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  * white and up to 13° toward grey; toward black it holds. Returns null when no segment does this.
  */
 export function blueDrift(stops: readonly Oklch[]): string | null {
-  const vividBlue = (p: Oklch) => p.c >= 0.12 && Number.isFinite(p.h) && p.h >= 240 && p.h <= 290
+  const vividBlue = (p: Oklch) => p.c >= 0.2 && isBlueHue(p.h)
   for (let k = 0; k + 1 < stops.length; k++) {
     const a = stops[k] as Oklch, b = stops[k + 1] as Oklch
     for (const [blue, other] of [[a, b], [b, a]] as const) {
       if (!vividBlue(blue)) continue
       const paler = other.c < blue.c * 0.4 && valueOf(other) >= valueOf(blue) - 5
-      if (paler) return 'Vivid blue drifts toward purple as it fades toward white or grey, even when the hue number stays put (Hung & Berns 1995; about 10–30° in OKLab). If the middle looks purple, add a stop of the blue you want there.'
+      if (paler) return 'Vivid blue can look purple as it fades toward white, even when the hue number stays the same: about 10–30° in OKLab, from Hung & Berns 1995 data. Toward grey the shift is smaller, up to about 13°. If the middle looks purple, add a stop of the blue you want there.'
     }
   }
   return null

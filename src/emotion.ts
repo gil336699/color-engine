@@ -1,6 +1,6 @@
 // How colours feel: the three colour-emotion scales of Ou, Yuan, Sato et al. (2018), Eq. 1–3, p. 742 (checked against
-// the printed page). Fitted to single colours by British, Chinese and Japanese observers and tested on colour pairs in
-// 10 regions, Taiwan included. A palette feels like the mean of its colours (additivity, Ou et al. 2004 Part II, p. 296;
+// the printed page). Fitted to single colours by British, Chinese and Japanese observers and tested on colour pairs with
+// 10 groups of people from 9 countries, Taiwan included (Table 4, p. 740). A palette feels like the mean of its colours (additivity, Ou et al. 2004 Part II, p. 296;
 // the 2018 pair test, Table 4). Input is CIELAB with the D65 white.
 // Liking, tense–relaxed and masculine–feminine are left out on purpose: they differ by culture, age or gender.
 import { labD65Of } from './harmony'
@@ -8,7 +8,10 @@ import type { Lab, Oklch } from './types'
 
 const DEG = Math.PI / 180
 
-/** Warm (+) to cool (−), heavy (+) to light (−), active (+) to passive (−). Zero is the middle of each scale. */
+/**
+ * Warm (+) to cool (−), heavy (+) to light (−), active (+) to passive (−). Zero is not a defined neutral point (the scales
+ * come from Torgerson's method, one per group); read the sign as a direction. Greys read slightly cool (−0.89).
+ */
 export interface Feeling { readonly warm: number; readonly heavy: number; readonly active: number }
 
 /** Ou et al. (2018): the three scales for one colour. */
@@ -27,7 +30,7 @@ export interface PaletteFeeling extends Feeling {
   readonly colors: readonly Feeling[]
   /** Spread of CIELAB chroma (max − min). Ou et al. (2012) found big chroma differences read a little warmer and more active than the mean says. */
   readonly chromaSpread: number
-  /** Colours past C* 85, beyond the range the models were fitted on. */
+  /** Colours past C* 85: more vivid than any test colour we could check, so the reading is a rough guess. */
   readonly beyond: number
 }
 
@@ -55,4 +58,4 @@ export function feelingWords(f: Feeling): { warm: string; heavy: string; active:
 }
 
 export const FEELING_SOURCE = 'Ou, Yuan, Sato et al. 2018 (colour emotion models); palette as the mean of its colours (Ou et al. 2004)'
-export const FEELING_POPULATION = 'Fitted to British, Chinese and Japanese observers; tested on colour pairs in 10 regions, Taiwan included'
+export const FEELING_POPULATION = 'Fitted to British, Chinese and Japanese observers. Tested on colour pairs with 10 groups of people from 9 countries, Taiwan included'

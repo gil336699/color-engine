@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { harmonyWords, ouLuo2006, ouUniversal2018, paletteHarmony, pairHarmony } from './harmony'
+import { harmonyErrorNote, harmonyTestNote, harmonyWords, ouLuo2006, ouUniversal2018, paletteHarmony, pairHarmony } from './harmony'
 import { labD65ToOklab, oklabToLabD65, oklabToOklch, parseHex, rgbToLabD65, rgbToOklch } from './spaces'
 import type { Lab } from './types'
 
@@ -59,6 +59,20 @@ describe('harmony models (Ou & Luo 2006; Ou et al. 2018)', () => {
     expect(five.worst.pair).toEqual([1, 4])
     expect(five.pairs).toBe(10)
     expect(five.tested).toBe(false)
+  })
+  it('averaging was tested only with the 2006 model, up to three colours; the 2018 model only on pairs (Ou et al. 2011)', () => {
+    const fromLab = (l: Lab) => oklabToOklch(labD65ToOklab(l))
+    const three = ([[80.6, -1.9, -24.3], [57.6, -2.0, -24.4], [35.0, -1.4, -24.1]] as Lab[]).map(fromLab)
+    expect(paletteHarmony(three, 'ou2006').tested).toBe(true)
+    expect(paletteHarmony(three, 'ou2018').tested).toBe(false)
+    expect(paletteHarmony(three.slice(0, 2), 'ou2018').tested).toBe(true)
+    expect(paletteHarmony([...three, three[0]!], 'ou2006').tested).toBe(false)
+    expect(harmonyTestNote('ou2018', 3)).toContain('only with the 2006 model')
+    expect(harmonyTestNote('ou2006', 4)).toContain('up to three colours')
+    expect(harmonyTestNote('ou2006', 3)).toBe('')
+    expect(harmonyTestNote('ou2018', 2)).toBe('')
+    expect(harmonyErrorNote('ou2018')).toContain('2006 model')
+    expect(harmonyErrorNote('ou2006')).not.toContain('2006')
   })
   it('D65 Lab round trips through OKLab', () => {
     const back = oklabToLabD65(labD65ToOklab([57.6, -2.0, -24.4]))

@@ -6,7 +6,7 @@ import { deltaEOK } from './difference'
 import { fit } from './gamut'
 import { parseHex, rgbToOklab, valueOf } from './spaces'
 import type { Oklab, Rgb, Swatch } from './types'
-import { HARMONY_MODELS, harmonyWords, paletteHarmony, type HarmonyModel } from './harmony'
+import { HARMONY_MODELS, harmonyErrorNote, harmonyTestNote, harmonyWords, paletteHarmony, type HarmonyModel } from './harmony'
 import { FEELING_POPULATION, FEELING_SOURCE, feelingWords, paletteFeeling } from './emotion'
 
 export type Grade = 'A' | 'B' | 'C' | 'standard' | 'maths' | 'tradition'
@@ -192,7 +192,7 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: Sc
       sentence: (list.length === 2
         ? `${name(0)} with ${name(1)}: ${sign(h.mean)}, ${harmonyWords(h.mean)}.`
         : `Mean of ${h.pairs} pairs: ${sign(h.mean)}, ${harmonyWords(h.mean)}. Weakest pair: ${name(wi)} and ${name(wj)}, ${sign(h.worst.score)}.`)
-        + (h.tested ? ' Differences under 0.25 are within the model\'s error.' : ' Tested on sets of up to three colours; differences under 0.25 are within the model\'s error.'),
+        + (h.tested ? '' : ` ${harmonyTestNote(model, list.length)}`) + ` ${harmonyErrorNote(model)}`,
       grade: 'B', source: HARMONY_MODELS[model].source, population: HARMONY_MODELS[model].population,
     })
   }
@@ -204,8 +204,8 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: Sc
     id: 'feeling', label: 'Feels', value: f.active, text: [w.warm, w.heavy, w.active].filter((x) => !x.startsWith('neither')).join(', ') || 'in between', verdict: 'info',
     sentence: `On average it reads ${w.warm} (${signed(f.warm)}), ${w.heavy} (${signed(f.heavy)}) and ${w.active} (${signed(f.active)}).`
       + (f.chromaSpread > 40 ? ' With such different chromas, it may read a little warmer and more active than this.' : '')
-      + (f.beyond ? ` ${f.beyond === 1 ? 'One colour is' : `${f.beyond} colours are`} more vivid than the colours the models were fitted on.` : ''),
-    grade: 'B', source: FEELING_SOURCE, population: `${FEELING_POPULATION}. Heavy–light agreed in every region tested; older viewers saw colours as cooler and less active`,
+      + (f.beyond ? ` ${f.beyond === 1 ? 'One colour is' : `${f.beyond} colours are`} more vivid than any test colour we could check (chroma above 85), so the reading is a rough guess.` : ''),
+    grade: 'B', source: FEELING_SOURCE, population: `${FEELING_POPULATION}. Heavy–light agreed in every region tested; older viewers (over 60, in Taiwan) saw single colours as cooler and less active`,
   })
   return out
 }

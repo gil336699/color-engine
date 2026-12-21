@@ -168,5 +168,12 @@ describe('value targets (note 09)', () => {
     expect(s[0]!.lch.h).toBeCloseTo(264, 0)
     const warm = generate({ rule: 'value-series', seed: 1, n: 7, hue: 30, strength: 0.7 })
     expect(warm[0]!.lch.h).toBeGreaterThan(33)
+    // Below 250 the warm lean turns toward cyan, not purple, so the lights lean as usual.
+    const cyanward = generate({ rule: 'value-series', seed: 1, n: 7, hue: 240, strength: 0.7 })
+    expect(cyanward[0]!.lch.h).toBeLessThan(237)
+  })
+  it('the value-series note says why a blue base keeps its lights at the base hue', () => {
+    expect(ruleNote({ rule: 'value-series', seed: 1, n: 7, hue: 264 }).sentence).toContain('blue base')
+    expect(ruleNote({ rule: 'value-series', seed: 1, n: 7, hue: 30 }).sentence).not.toContain('blue base')
   })
 })

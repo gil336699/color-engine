@@ -114,4 +114,9 @@ describe('blueDrift (Hung & Berns 1995)', () => {
     expect(blueDrift([lch('#ff0000'), lch('#ffffff')])).toBeNull()
     expect(blueDrift([lch('#8090b0'), lch('#ffffff')])).toBeNull()
   })
+  it('only vivid blues near the measured one trigger it (chroma 0.2 or more, 250 to 290 degrees)', () => {
+    expect(blueDrift([lch('#3050c0'), lch('#ffffff')])).toBeNull() // chroma 0.18
+    expect(blueDrift([{ l: 0.5, c: 0.22, h: 245 }, lch('#ffffff')])).toBeNull()
+    expect(blueDrift([{ l: 0.5, c: 0.22, h: 255 }, lch('#ffffff')])).toMatch(/toward white/)
+  })
 })
