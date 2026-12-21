@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CVD_MATRICES, simulate, valueGray } from './cvd'
 import { deltaEOK } from './difference'
-import { parseHex, rgbToOklab } from './spaces'
+import { parseHex, rgbToLabD65, rgbToOklab, toHex } from './spaces'
 
 describe('colour-vision deficiency simulation', () => {
   it('every matrix row sums to 1, so white stays white', () => {
@@ -31,8 +31,10 @@ describe('colour-vision deficiency simulation', () => {
     expect(simulate([0.3, 0.6, 0.2], 'protan', 0)).toEqual([0.3, 0.6, 0.2])
     simulate([0.5, 0.5, 0.5], 'deutan').forEach((c) => expect(c).toBeCloseTo(0.5, 3))
   })
-  it('the squint grey keeps OKLab lightness', () => {
+  it('the squint grey keeps luminance, so the same CIELAB L* (note 09)', () => {
     const c = parseHex('#3f9a7d')!
-    expect(rgbToOklab(valueGray(c))[0]).toBeCloseTo(rgbToOklab(c)[0], 9)
+    expect(rgbToLabD65(valueGray(c))[0]).toBeCloseTo(rgbToLabD65(c)[0], 6)
+    expect(toHex(valueGray(parseHex('#ff0000')!))).toBe('#7f7f7f')
+    expect(toHex(valueGray(parseHex('#0000ff')!))).toBe('#4c4c4c')
   })
 })

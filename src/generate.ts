@@ -6,7 +6,7 @@ import { deltaEOK } from './difference'
 import { cMax, cusp, fit } from './gamut'
 import { namesFor } from './names'
 import { mulberry32 } from './random'
-import { rgbToOklab, rgbToOklch, toHex, toe, toeInv } from './spaces'
+import { rgbToOklab, rgbToOklch, toHex, toeInv, valueOf } from './spaces'
 import type { Gamut, Oklab, Oklch, Swatch } from './types'
 
 /** 360° / φ²: the turn between sunflower seeds (Vogel 1979). Spreads hues evenly with no clumps. */
@@ -28,7 +28,7 @@ export interface Recipe {
   readonly families?: number
   readonly scheme?: HarmonyScheme
   readonly data?: DataKind
-  /** Value (L_r × 100, about CIELAB L*) of the lightest and the darkest colour. */
+  /** Value (CIELAB L*, 0 black to 100 white) of the lightest and the darkest colour. */
   readonly light?: number
   readonly dark?: number
   /** Share of the most chroma each colour can hold, 0 to 1. */
@@ -42,11 +42,31 @@ export const RULE_NAMES: Record<Rule, string> = {
 const norm = (h: number) => ((h % 360) + 360) % 360
 /** Calmer near white and black, as paint and ink are (OKLab L). */
 const calm = (l: number) => Math.max(0.25, 1 - ((l - 0.62) / 0.4) ** 2)
-/** A colour at a value (0 to 100), a hue and a share of the wall's chroma. */
-const at = (value: number, h: number, share: number, gamut: Gamut): Oklch => {
-  const l = toeInv(Math.min(1, Math.max(0, value / 100)))
+/**
+ * A colour at a value (CIELAB L*, 0 to 100), a hue and a share of the wall's chroma. Value depends on chroma as well as
+ * OKLab L (a vivid colour at the same L has a different luminance), so L is solved for: a few secant steps from the grey
+ * guess, kept inside a bracket, to within 0.02 of the target. `shape` scales the chroma by lightness (calmer near white
+ * and black) and `cap` limits it, both inside the solve, so the value still lands where it was planned.
+ */
+export function at(value: number, h: number, share: number, gamut: Gamut, shape?: (l: number) => number, cap = Infinity): Oklch {
   const hh = norm(h)
-  return { l, c: cMax(l, hh, gamut) * Math.min(1, Math.max(0, share)), h: hh }
+  const k = Math.min(1, Math.max(0, share))
+  const target = Math.min(100, Math.max(0, value))
+  const make = (l: number): Oklch => ({ l, c: Math.min(cap, cMax(l, hh, gamut) * k * (shape ? shape(l) : 1)), h: hh })
+  const err = (l: number) => valueOf(make(l)) - target
+  let lo = 0, hi = 1
+  let a = toeInv(target / 100), fa = err(a)
+  if (Math.abs(fa) < 0.02) return make(a)
+  let b = Math.min(1, Math.max(0, a - fa / 100)), fb = err(b)
+  for (let i = 0; i < 40 && Math.abs(fb) >= 0.02; i++) {
+    if (fa < 0) lo = Math.max(lo, a); else hi = Math.min(hi, a)
+    if (fb < 0) lo = Math.max(lo, b); else hi = Math.min(hi, b)
+    let next = fb !== fa ? b - (fb * (b - a)) / (fb - fa) : (lo + hi) / 2
+    if (!(next > lo && next < hi)) next = (lo + hi) / 2
+    a = b; fa = fb
+    b = next; fb = err(b)
+  }
+  return make(b)
 }
 const steps = (n: number, from: number, to: number) => Array.from({ length: n }, (_, i) => from + (to - from) * (n === 1 ? 0.5 : i / (n - 1)))
 
@@ -77,8 +97,7 @@ function valuePlan(r: Recipe, base: number, rand: () => number, gamut: Gamut): P
   return steps(n, r.light ?? 95, r.dark ?? 22).map((v, i) => {
     const family = step(k === n ? i : i % k)
     const jitter = k === n ? 0 : (rand() - 0.5) * 24
-    const lch = at(v, base + family * GOLDEN_ANGLE + jitter, share, gamut)
-    return { lch: { ...lch, c: lch.c * calm(lch.l) } }
+    return { lch: at(v, base + family * GOLDEN_ANGLE + jitter, share, gamut, calm) }
   })
 }
 
@@ -100,8 +119,7 @@ function harmony(r: Recipe, base: number, rand: () => number, gamut: Gamut): Pla
   const k = offs.length, start = Math.floor(rand() * k), share = r.strength ?? 0.65
   return steps(r.n, r.light ?? 92, r.dark ?? 25).map((v, i) => {
     const lap = Math.floor(i / k)
-    const lch = at(v, base + (offs[(i + start) % k] ?? 0) + (lap % 2 ? -1 : 1) * 8 * Math.ceil(lap / 2), share, gamut)
-    return { lch: { ...lch, c: lch.c * calm(lch.l) } }
+    return { lch: at(v, base + (offs[(i + start) % k] ?? 0) + (lap % 2 ? -1 : 1) * 8 * Math.ceil(lap / 2), share, gamut, calm) }
   })
 }
 
@@ -121,10 +139,9 @@ function categorical(r: Recipe, rand: () => number, gamut: Gamut): Plan {
   const pool: { lch: Oklch; t: [Oklab, Oklab, Oklab]; tau: number }[] = []
   const share = r.strength ?? 0.85
   for (const v of [42, 55, 68, 80]) for (let h = 0; h < 360; h += 5) {
-    const lch = at(v, h, share, gamut)
-    const c = Math.min(lch.c, 0.24)
+    const lch = at(v, h, share, gamut, undefined, 0.24)
     const tau = h > 70 && h < 138 && v < 60 ? 0.75 : 1
-    pool.push({ lch: { ...lch, c }, t: triple({ ...lch, c }, gamut), tau })
+    pool.push({ lch, t: triple(lch, gamut), tau })
   }
   const first = pool[Math.floor(rand() * pool.length)]
   if (!first) return []
@@ -148,8 +165,7 @@ function sequential(r: Recipe, base: number, rand: () => number, gamut: Gamut): 
   const share = r.strength ?? 0.8
   return steps(r.n, r.light ?? 95, r.dark ?? 25).map((v, i) => {
     const t = r.n === 1 ? 0.5 : i / (r.n - 1)
-    const lch = at(v, base + turn * t, share, gamut)
-    return { lch: { ...lch, c: lch.c * calm(lch.l) } }
+    return { lch: at(v, base + turn * t, share, gamut, calm) }
   })
 }
 
@@ -159,21 +175,26 @@ function diverging(r: Recipe, base: number, rand: () => number, gamut: Gamut): P
   return Array.from({ length: r.n }, (_, i) => {
     const t = r.n === 1 ? 0.5 : i / (r.n - 1)
     const d = Math.abs(t - 0.5) * 2 // 0 in the middle, 1 at both ends
-    const lch = at(mid + (end - mid) * d, t < 0.5 ? base : other, share, gamut)
-    return { lch: { ...lch, c: lch.c * Math.min(1, d * 1.6) * calm(lch.l) } }
+    return { lch: at(mid + (end - mid) * d, t < 0.5 ? base : other, share, gamut, (l) => Math.min(1, d * 1.6) * calm(l)) }
   })
 }
 
-/** Painters: one hue in even value steps, light to dark. Lights lean warm and shadows cool by a few degrees. */
+/**
+ * Painters: one hue in even value steps, light to dark. Lights lean warm and shadows cool by a few degrees. A blue base
+ * keeps its lights unshifted: blue already drifts toward purple as it lightens (Hung & Berns 1995, still 10–33° in OKLab),
+ * and the warm lean would push it further the same way.
+ */
 function valueSeries(r: Recipe, base: number, gamut: Gamut): Plan {
-  const warm = 70, cool = 265, shift = 8, share = r.strength ?? 0.7
+  const warm = 70, cool = 265, share = r.strength ?? 0.7
+  const blue = norm(base) >= 235 && norm(base) <= 300
+  const shift = 8, lightShift = blue ? 0 : shift
   const toward = (from: number, to: number, amount: number) => {
     const d = ((to - from + 540) % 360) - 180
     return from + Math.sign(d) * Math.min(Math.abs(d), amount)
   }
   return steps(r.n, r.light ?? 95, r.dark ?? 18).map((v, i) => {
     const t = r.n === 1 ? 0.5 : i / (r.n - 1)
-    const h = t < 0.5 ? toward(base, warm, shift * (1 - 2 * t)) : toward(base, cool, shift * (2 * t - 1))
+    const h = t < 0.5 ? toward(base, warm, lightShift * (1 - 2 * t)) : toward(base, cool, shift * (2 * t - 1))
     return { lch: at(v, h, share, gamut), role: `Value ${Math.round(v)}` }
   })
 }
@@ -252,5 +273,5 @@ export function ruleNote(r: Recipe): { sentence: string; grade: 'A' | 'B' | 'C' 
   }
 }
 
-/** Values (L_r × 100) of a palette, for value strips and the squint view. */
-export const valuesOf = (list: readonly Swatch[]): number[] => list.map((s) => toe(s.lch.l) * 100)
+/** Values (CIELAB L*) of a palette, for value strips and the squint view. */
+export const valuesOf = (list: readonly Swatch[]): number[] => list.map((s) => valueOf(s.lch))

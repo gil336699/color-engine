@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { GOLDEN_ANGLE, generate, makeSwatch, ruleNote, valuesOf, type Recipe } from './generate'
+import { valueOf } from './spaces'
+import { at, GOLDEN_ANGLE, generate, makeSwatch, ruleNote, valuesOf, type Recipe } from './generate'
 import { inGamut } from './gamut'
 import { contrastRatio } from './contrast'
 import { simulate } from './cvd'
@@ -40,10 +41,10 @@ describe('every rule', () => {
 })
 
 describe('value plan', () => {
-  it('values step evenly from light to dark (L_r, the L*-like ruler)', () => {
+  it('values step evenly from light to dark, in CIELAB L*', () => {
     const v = valuesOf(generate({ rule: 'value-plan', seed: 255, n: 5 }))
     const gaps = v.slice(1).map((x, i) => (v[i] as number) - x)
-    for (const g of gaps) expect(g).toBeCloseTo(((95 - 22) / 4), 0)
+    for (const g of gaps) expect(g).toBeCloseTo(((95 - 22) / 4), 1)
   })
   it('stays apart for a deuteranope (value carries it)', () => {
     const p = generate({ rule: 'value-plan', seed: 255, n: 5 })
@@ -152,5 +153,20 @@ describe('locks', () => {
   it('makeSwatch fits a colour past the wall back inside', () => {
     const s = makeSwatch({ l: 0.5, c: 0.4, h: 264 })
     expect(s.hex).toBe('#033fff')
+  })
+})
+
+describe('value targets (note 09)', () => {
+  it('a vivid colour lands on its planned value, however much chroma it has', () => {
+    for (const h of [0, 30, 110, 145, 200, 264, 320]) for (const v of [30, 55, 80]) {
+      expect(valueOf(at(v, h, 1, 'srgb'))).toBeCloseTo(v, 1)
+      expect(valueOf(at(v, h, 0.7, 'p3', (l) => 1 - l / 2))).toBeCloseTo(v, 1)
+    }
+  })
+  it('a blue value series keeps its lights at the base hue; shadows still lean cool', () => {
+    const s = generate({ rule: 'value-series', seed: 1, n: 7, hue: 264, strength: 0.7 })
+    expect(s[0]!.lch.h).toBeCloseTo(264, 0)
+    const warm = generate({ rule: 'value-series', seed: 1, n: 7, hue: 30, strength: 0.7 })
+    expect(warm[0]!.lch.h).toBeGreaterThan(33)
   })
 })

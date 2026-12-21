@@ -4,7 +4,7 @@ The colour maths shared by [Color Studio](https://gil336699.github.io/color-stud
 
 ## What it does
 
-- **Conversions** through XYZ D65 with the CSS Color 4 matrices: sRGB, Display P3, OKLab, OKLCH, CIELAB (D50, Bradford). Toe-corrected lightness L_r for value scales.
+- **Conversions** through XYZ D65 with the CSS Color 4 matrices: sRGB, Display P3, OKLab, OKLCH, CIELAB (D50 with Bradford, and D65 for the Ou models). Value is CIELAB L*, what a black-and-white photo and Munsell value measure; `looksLikeOf` adds how light a vivid colour looks (Fairchild & Pirrotta 1991).
 - **Gamut walls**: the most chroma a lightness and hue can hold (`cMax`), cusps, a 3D mesh of the gamut, and gamut mapping by CSS ray trace, MINDE or clipping.
 - **Colour difference**: ΔEOK, ΔEOK2 and CIEDE2000 (all 34 of Sharma's test pairs).
 - **Colour-vision deficiency**: Viénot (protan, deutan) and Brettel (tritan) on linear sRGB, plus luminance grey and a value grey for the squint test.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rgbToOklab, rgbToOklch, rgbToLab, oklabToRgb, mul, toLinear, fromLinear, parseHex, toHex, xyzToOklab, labToOklab, oklabToLab, isHex } from './spaces'
+import { fromLinear, greyOf, isHex, labToOklab, lightnessFor, looksLikeOf, mul, oklabToLab, oklabToRgb, parseHex, rgbToLab, rgbToLabD65, rgbToOklab, rgbToOklch, toHex, toLinear, valueOf, xyzToOklab } from './spaces'
 import { LINEAR_SRGB_TO_XYZ, LINEAR_P3_TO_XYZ, XYZ_TO_LINEAR_SRGB } from './constants'
 import type { Vec3 } from './types'
 
@@ -70,5 +70,31 @@ describe('hex', () => {
     expect(parseHex('nope')).toBeNull()
     expect(isHex('#abcdef')).toBe(true)
     expect(isHex('abcdef')).toBe(false)
+  })
+})
+
+describe('value is CIELAB L*, and how light a colour looks (note 09)', () => {
+  const lch = (hex: string) => rgbToOklch(parseHex(hex)!)
+  it('value is CIELAB L* with the D65 white', () => {
+    expect(valueOf(lch('#ff0000'))).toBeCloseTo(53.24, 2)
+    expect(valueOf(lch('#0000ff'))).toBeCloseTo(32.30, 2)
+    expect(valueOf(lch('#777777'))).toBeCloseTo(50.03, 2)
+    for (const hex of ['#3f9a7d', '#d9b44a', '#7a4fa0']) expect(valueOf(lch(hex))).toBeCloseTo(rgbToLabD65(parseHex(hex)!)[0], 6)
+  })
+  it('looks-like lightness (Fairchild & Pirrotta 1991) matches the worked values', () => {
+    expect(looksLikeOf(lch('#ff0000'))).toBeCloseTo(69.62, 1)
+    expect(looksLikeOf(lch('#ffff00'))).toBeCloseTo(97.82, 1)
+    expect(looksLikeOf(lch('#00ff00'))).toBeCloseTo(92.52, 1)
+    expect(looksLikeOf(lch('#00a651'))).toBeCloseTo(69.06, 1)
+    expect(looksLikeOf(lch('#777777'))).toBeCloseTo(valueOf(lch('#777777')), 6)
+  })
+  it('the grey of a colour has its value', () => {
+    for (const hex of ['#ff0000', '#0000ff', '#3f9a7d']) expect(valueOf(greyOf(lch(hex)))).toBeCloseTo(valueOf(lch(hex)), 6)
+  })
+})
+
+describe('lightnessFor', () => {
+  it('finds the OKLab L that gives a colour its value, keeping chroma and hue', () => {
+    for (const v of [20, 50, 85]) expect(valueOf({ l: lightnessFor({ l: 0.5, c: 0.15, h: 30 }, v), c: 0.15, h: 30 })).toBeCloseTo(v, 2)
   })
 })

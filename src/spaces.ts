@@ -134,15 +134,47 @@ export function toHex(rgb: Rgb): Hex {
   return `#${b(rgb[0])}${b(rgb[1])}${b(rgb[2])}`
 }
 
-// ---- Value (toe-corrected lightness) ----
+// ---- Value (measured lightness) and how light a colour looks ----
 
 const K1 = 0.206, K2 = 0.03, K3 = (1 + K1) / (1 + K2)
 /**
- * Ottosson's toe: OKLab L to L_r, which tracks CIELAB L* / 100 closely. Use L_r as the ruler for value scales (painters,
- * illustrators): raw OKLab L spends its first steps on near-blacks (Munsell V 1 is already L 0.23).
+ * Ottosson's toe: OKLab L to L_r, which matches CIELAB L* / 100 for greys. It is the starting guess when a generator
+ * solves for a value, and the ruler for 3D heights; for colours, use `valueOf`.
  */
 export const toe = (l: number): number => 0.5 * (K3 * l - K1 + Math.sqrt((K3 * l - K1) ** 2 + 4 * K2 * K3 * l))
 /** Inverse of `toe`: L_r back to OKLab L. */
 export const toeInv = (lr: number): number => (lr * lr + K1 * lr) / (K3 * (lr + K2))
-/** A colour's value on a 0 to 100 scale (L_r × 100, about CIELAB L*), the number painters and the app show. */
-export const valueOf = (p: Oklch): number => toe(p.l) * 100
+
+/** Relative luminance Y (white = 1) of any OKLCH colour, inside a gamut or not. */
+export const luminanceOf = (p: Oklch): number => oklabToXyz(oklchToOklab(p))[1]
+/** CIELAB L* from luminance: 116 ∛Y − 16, linear near black (CIE 015:2018, p. 28). */
+export const lstarOfY = (y: number): number => (y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (y * 24389) / 27)
+/**
+ * A colour's value on a 0 to 100 scale: CIELAB L*, what a black-and-white photo shows and what Munsell value measures
+ * (value ≈ L* / 10 within 0.11 of a step for every chip). It depends on luminance only, by design.
+ */
+export const valueOf = (p: Oklch): number => lstarOfY(luminanceOf(p))
+/**
+ * How light a colour looks beside greys (the Helmholtz–Kohlrausch effect): vivid colours look lighter than their value,
+ * reds and blues most. Fairchild & Pirrotta (1991), Eqs. 3, 6–7 and 9–10, in CIELAB with the D65 white:
+ * L** = L* + (2.5 − 0.025 L*)(0.116 |sin((h − 90°) / 2)| + 0.085) C*. Fitted on chroma up to about 87 and L* 30–72; beyond
+ * that (pure blue, magenta) it is an estimate.
+ */
+export function looksLikeOf(p: Oklch): number {
+  const [L, a, b] = oklabToLabD65(oklchToOklab(p))
+  const c = Math.hypot(a, b)
+  const h = Math.atan2(b, a)
+  return L + (2.5 - 0.025 * L) * (0.116 * Math.abs(Math.sin((h - Math.PI / 2) / 2)) + 0.085) * c
+}
+/** The grey with the same value (luminance) as a colour, as OKLCH. A grey's OKLab L is ∛Y. */
+export const greyOf = (p: Oklch): Oklch => ({ l: Math.cbrt(Math.max(0, luminanceOf(p))), c: 0, h: NaN })
+/** The OKLab L that gives a colour a value (L*), keeping its chroma and hue: bisection, to within 0.01 of the value. */
+export function lightnessFor(p: Oklch, value: number): number {
+  const target = Math.min(100, Math.max(0, value))
+  let lo = 0, hi = 1
+  for (let i = 0; i < 40 && hi - lo > 1e-6; i++) {
+    const mid = (lo + hi) / 2
+    if (valueOf({ ...p, l: mid }) < target) lo = mid; else hi = mid
+  }
+  return (lo + hi) / 2
+}

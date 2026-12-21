@@ -1,6 +1,6 @@
 // Colour-vision deficiency simulation, on linear sRGB (DaltonLens's sRGB-adapted, public-domain matrices).
 // Simulations show which colours can be confused; they are not a picture of what a person sees.
-import { fromLinear, oklabToRgb, rgbToOklab, toLinear, mul } from './spaces'
+import { fromLinear, toLinear, mul, SPACES } from './spaces'
 import type { Mat3, Rgb, Vec3 } from './types'
 
 export type Vision = 'normal' | 'protan' | 'deutan' | 'tritan' | 'achroma'
@@ -34,7 +34,13 @@ export function simulate(rgb: Rgb, vision: Vision, severity = 1): Rgb {
   return fromLinear([clip(k * s[0] + (1 - k) * l[0]), clip(k * s[1] + (1 - k) * l[1]), clip(k * s[2] + (1 - k) * l[2])])
 }
 
-/** The grey of the same perceived lightness (OKLab L): the squint test, for value studies. */
+/**
+ * The grey with the same value (luminance, so the same CIELAB L*): the squint test, what a black-and-white photo shows.
+ * OKLab L would not do: red would squint to #888888, but the grey with red's luminance is #7f7f7f.
+ */
 export function valueGray(rgb: Rgb): Rgb {
-  return oklabToRgb([rgbToOklab(rgb)[0], 0, 0])
+  const row = SPACES.srgb.toXyz[1]
+  const l = toLinear(rgb)
+  const y = Math.min(1, Math.max(0, row[0] * l[0] + row[1] * l[1] + row[2] * l[2]))
+  return fromLinear([y, y, y])
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gradient, gradientCheck, gradientHexes, mix, MIX_ORDER, toCssGradient, toSvgGradient } from './gradient'
+import { blueDrift, gradient, gradientCheck, gradientHexes, mix, MIX_ORDER, toCssGradient, toSvgGradient } from './gradient'
 import { rgbToOklch, toHex, parseHex } from './spaces'
 import { fit } from './gamut'
 import type { Oklch, Swatch } from './types'
@@ -70,7 +70,8 @@ describe('gradientCheck', () => {
     expect(gradientCheck([red, green], 'srgb').bend).toBeLessThan(-8)
     expect(gradientCheck([red, green], 'linear').bend).toBeGreaterThan(1)
     expect(gradientCheck([black, white], 'linear').bend).toBeGreaterThan(20)
-    expect(Math.abs(gradientCheck([red, green], 'oklch').bend)).toBeLessThan(0.5)
+    // OKLab L is not CIELAB L* for vivid colours (note 09), so OKLCH is nearly, not exactly, straight in value.
+    expect(Math.abs(gradientCheck([red, green], 'oklch').bend)).toBeLessThan(1.5)
   })
   it('blue to yellow passes near grey in OKLab; OKLCH keeps its chroma', () => {
     const yellow = c('#ffff00')
@@ -101,5 +102,16 @@ describe('gradient files', () => {
     expect(stops).toEqual(gradientHexes(p.colors.map((s) => s.lch), 5, 'oklab'))
     expect(stops[0]).toBe('#1d3557')
     expect(stops[4]).toBe('#f1faee')
+  })
+})
+
+describe('blueDrift (Hung & Berns 1995)', () => {
+  const lch = (hex: string) => rgbToOklch(parseHex(hex)!)
+  it('warns for vivid blue toward white or grey, not toward black or for other hues', () => {
+    expect(blueDrift([lch('#0000ff'), lch('#ffffff')])).toMatch(/purple/)
+    expect(blueDrift([lch('#ffffff'), lch('#2f5fe0'), lch('#808080')])).toMatch(/purple/)
+    expect(blueDrift([lch('#0000ff'), lch('#000020')])).toBeNull()
+    expect(blueDrift([lch('#ff0000'), lch('#ffffff')])).toBeNull()
+    expect(blueDrift([lch('#8090b0'), lch('#ffffff')])).toBeNull()
   })
 })

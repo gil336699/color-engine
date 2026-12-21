@@ -4,7 +4,7 @@ import { contrastRatio, luminance } from './contrast'
 import { simulate, type Vision } from './cvd'
 import { deltaEOK } from './difference'
 import { fit } from './gamut'
-import { parseHex, rgbToOklab, toe } from './spaces'
+import { parseHex, rgbToOklab, valueOf } from './spaces'
 import type { Oklab, Rgb, Swatch } from './types'
 import { HARMONY_MODELS, harmonyWords, paletteHarmony, type HarmonyModel } from './harmony'
 import { FEELING_POPULATION, FEELING_SOURCE, feelingWords, paletteFeeling } from './emotion'
@@ -86,7 +86,7 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: Sc
   const name = (i: number) => list[i]?.name || `Colour ${i + 1}`
   const quiet = list.some((a, i) => list.some((b, j) => j > i && quietPair(a, b)))
   const quietNote = quiet ? ' Background and Surface are close on purpose, so they are left out.' : ''
-  const values = list.map((s) => toe(s.lch.l) * 100)
+  const values = list.map((s) => valueOf(s.lch))
   const hi = Math.max(...values), lo = Math.min(...values)
 
   out.push({

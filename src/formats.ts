@@ -1,5 +1,5 @@
 // Export formats. Text formats return strings; Adobe's binary swatch files return bytes. Each keeps names and order.
-import { parseHex, oklabToLab, oklchToOklab, toe } from './spaces'
+import { parseHex, oklabToLab, oklchToOklab, valueOf } from './spaces'
 import type { Gamut, Swatch } from './types'
 
 export interface ExportPalette {
@@ -167,7 +167,7 @@ export function toSvgCard(p: ExportPalette, o: { cmyk?: CmykOf; chipMm?: number 
     const k = o.cmyk?.(s)
     const lines = [
       `<text x="${x}" y="${y + chip + 5}" font-size="3.2" font-weight="600">${esc(s.name || s.hex)}</text>`,
-      `<text x="${x}" y="${y + chip + 9.5}" font-size="2.5">${s.hex.toUpperCase()} · value ${Math.round(toe(s.lch.l) * 100)}</text>`,
+      `<text x="${x}" y="${y + chip + 9.5}" font-size="2.5">${s.hex.toUpperCase()} · value ${Math.round(valueOf(s.lch))}</text>`,
       `<text x="${x}" y="${y + chip + 13.5}" font-size="2.2" fill="#555">${esc(oklchCss(s))}</text>`,
       `<text x="${x}" y="${y + chip + 17.5}" font-size="2.2" fill="#555">Lab ${lab.map((v) => v.toFixed(1)).join(' ')}</text>`,
       ...(k ? [`<text x="${x}" y="${y + chip + 21.5}" font-size="2.2" fill="#555">CMYK ${k.map((v) => Math.round(v * 100)).join(' ')}</text>`] : []),

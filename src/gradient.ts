@@ -159,3 +159,21 @@ export function toSvgGradient(p: ExportPalette, o: GradientOptions & { widthMm?:
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/**
+ * A warning for gradients that take a vivid blue toward white or grey. Blue does not hold its hue there: at the same hue
+ * angle it looks more and more purple (Hung & Berns 1995). OKLab halves the drift of CIELAB but still shows 10–33° toward
+ * white and up to 13° toward grey; toward black it holds. Returns null when no segment does this.
+ */
+export function blueDrift(stops: readonly Oklch[]): string | null {
+  const vividBlue = (p: Oklch) => p.c >= 0.12 && Number.isFinite(p.h) && p.h >= 240 && p.h <= 290
+  for (let k = 0; k + 1 < stops.length; k++) {
+    const a = stops[k] as Oklch, b = stops[k + 1] as Oklch
+    for (const [blue, other] of [[a, b], [b, a]] as const) {
+      if (!vividBlue(blue)) continue
+      const paler = other.c < blue.c * 0.4 && valueOf(other) >= valueOf(blue) - 5
+      if (paler) return 'Vivid blue drifts toward purple as it fades toward white or grey, even when the hue number stays put (Hung & Berns 1995; about 10–30° in OKLab). If the middle looks purple, add a stop of the blue you want there.'
+    }
+  }
+  return null
+}
