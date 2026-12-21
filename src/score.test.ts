@@ -45,6 +45,22 @@ describe('scores', () => {
     expect(r.verdict).toBe('good')
     expect(r.sentence).toContain('mirror')
   })
+  it('harmony: the mean of the pairs with the weakest pair named, and the 3-colour test limit said', () => {
+    const r = get(scorePalette(pal('#264653 #2a9d8f #e9c46a #f4a261 #e76f51')), 'harmony')
+    expect(r.value).toBeCloseTo(-0.3943, 2)
+    expect(r.pair).toEqual([1, 4])
+    expect(r.sentence).toContain('up to three colours')
+    expect(r.sentence).toContain('Weakest pair')
+    expect(r.verdict).toBe('fair')
+    const pair = get(scorePalette(pal('#a9c4ec #1f3b73')), 'harmony')
+    expect(pair.value).toBeCloseTo(0.5258, 2)
+    expect(pair.sentence).not.toContain('three colours')
+    expect(get(scorePalette(pal('#a9c4ec #1f3b73'), 'any', { harmony: 'ou2006' }), 'harmony').value).toBeCloseTo(0.47, 2)
+  })
+  it('feeling: a palette of reds reads warm and active, pale tints read light', () => {
+    expect(get(scorePalette(pal('#ff0000 #e2452f #c46a4c')), 'feeling').sentence).toMatch(/reads warm .*active/)
+    expect(get(scorePalette(pal('#f4ebcc #e9edf0 #f4dcd0')), 'feeling').sentence).toContain('light')
+  })
   it('every reason carries a source and a grade', () => {
     for (const x of scorePalette(generate({ rule: 'harmony', seed: 2, n: 5 }))) { expect(x.source.length).toBeGreaterThan(5); expect(x.grade).toBeTruthy() }
   })

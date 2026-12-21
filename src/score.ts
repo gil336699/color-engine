@@ -6,10 +6,12 @@ import { deltaEOK } from './difference'
 import { fit } from './gamut'
 import { parseHex, rgbToOklab, toe } from './spaces'
 import type { Oklab, Rgb, Swatch } from './types'
+import { HARMONY_MODELS, harmonyWords, paletteHarmony, type HarmonyModel } from './harmony'
+import { FEELING_POPULATION, FEELING_SOURCE, feelingWords, paletteFeeling } from './emotion'
 
 export type Grade = 'A' | 'B' | 'C' | 'standard' | 'maths' | 'tradition'
 export type Verdict = 'good' | 'fair' | 'weak' | 'info'
-export type ReasonId = 'value-range' | 'value-steps' | 'distinct' | 'red-green' | 'tritan' | 'contrast' | 'hue-families'
+export type ReasonId = 'value-range' | 'value-steps' | 'distinct' | 'red-green' | 'tritan' | 'contrast' | 'hue-families' | 'harmony' | 'feeling'
 export type Use = 'any' | 'paint' | 'design' | 'data'
 
 export interface Reason {
@@ -42,6 +44,8 @@ const quietPair = (a: Swatch | undefined, b: Swatch | undefined) => !!a?.role &&
 export interface ScoreOptions {
   /** A diverging scale: the two sides share values on purpose, so value steps are checked within each side. */
   readonly diverging?: boolean
+  /** Which harmony model to report (default: the universal model of Ou et al. 2018). */
+  readonly harmony?: HarmonyModel
 }
 
 /** The closest pair under one kind of vision, leaving out pairs kept close on purpose. */
@@ -175,5 +179,33 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: Sc
       grade: 'B', source: 'O\'Donovan, Agarwala & Hertzmann 2011', population: 'Adobe Kuler users (the 2–3 hue result); about 1,000 MTurk raters, mostly from India and the USA',
     })
   }
+
+  if (list.length >= 2) {
+    const model = opts.harmony ?? 'ou2018'
+    const h = paletteHarmony(list.map((c) => c.lch), model)
+    const sign = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`
+    const [wi, wj] = h.worst.pair
+    out.push({
+      id: 'harmony', label: 'Predicted harmony', value: h.mean, text: sign(h.mean), pair: [wi, wj],
+      // A soft score from lab ratings: it never gives a hard fail.
+      verdict: h.mean > 0.15 ? 'good' : h.mean >= -0.15 ? 'info' : 'fair',
+      sentence: (list.length === 2
+        ? `${name(0)} with ${name(1)}: ${sign(h.mean)}, ${harmonyWords(h.mean)}.`
+        : `Mean of ${h.pairs} pairs: ${sign(h.mean)}, ${harmonyWords(h.mean)}. Weakest pair: ${name(wi)} and ${name(wj)}, ${sign(h.worst.score)}.`)
+        + (h.tested ? ' Differences under 0.25 are within the model\'s error.' : ' Tested on sets of up to three colours; differences under 0.25 are within the model\'s error.'),
+      grade: 'B', source: HARMONY_MODELS[model].source, population: HARMONY_MODELS[model].population,
+    })
+  }
+
+  const f = paletteFeeling(list.map((c) => c.lch))
+  const w = feelingWords(f)
+  const signed = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`
+  out.push({
+    id: 'feeling', label: 'Feels', value: f.active, text: [w.warm, w.heavy, w.active].filter((x) => !x.startsWith('neither')).join(', ') || 'in between', verdict: 'info',
+    sentence: `On average it reads ${w.warm} (${signed(f.warm)}), ${w.heavy} (${signed(f.heavy)}) and ${w.active} (${signed(f.active)}).`
+      + (f.chromaSpread > 40 ? ' With such different chromas, it may read a little warmer and more active than this.' : '')
+      + (f.beyond ? ` ${f.beyond === 1 ? 'One colour is' : `${f.beyond} colours are`} more vivid than the colours the models were fitted on.` : ''),
+    grade: 'B', source: FEELING_SOURCE, population: `${FEELING_POPULATION}. Heavy–light agreed in every region tested; older viewers saw colours as cooler and less active`,
+  })
   return out
 }

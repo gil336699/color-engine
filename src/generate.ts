@@ -241,7 +241,7 @@ export function ruleNote(r: Recipe): { sentence: string; grade: 'A' | 'B' | 'C' 
       return { sentence: `Value carries shape and depth, so values are planned first and step evenly from light to dark. ${hues}`, grade: 'A' }
     }
     case 'sunflower': return { sentence: 'Spread with the golden angle, the rule sunflowers use to pack seeds without gaps. It spaces colours evenly; it does not make them prettier by itself.', grade: 'maths' }
-    case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. Studies support similar hues (analogous); no study has found complementary, split, triad or square sets more harmonious. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
+    case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. In lab studies, pairs with similar hues and a clear light–dark step were rated most harmonious. Strong opposite hues and triads were rated lower than neighbouring hues, though muted opposites can work; split and square sets were not tested. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
     case 'data': return r.data === 'categorical' || r.data === undefined
       ? { sentence: 'Each new colour is picked to be far from the others, for normal and red–green colour-blind viewers at once. Colorgorical picks far-apart colours in a similar way; Paul Tol checks colour-blind views.', grade: 'A' }
       : r.data === 'diverging'

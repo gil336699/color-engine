@@ -1,7 +1,7 @@
 // Conversions between the colour spaces, through XYZ D65 (CSS Color 4 sample code). Functions are pure and work on
 // out-of-gamut values too (the transfer curve is extended by symmetry), so gamut code can see how far out a colour is.
 import {
-  D50_TO_D65, D65_TO_D50, D50, LAB_EPSILON, LAB_KAPPA, LINEAR_P3_TO_XYZ, LINEAR_SRGB_TO_XYZ, LMS_TO_OKLAB, LMS_TO_XYZ,
+  D50_TO_D65, D65_TO_D50, D50, D65, LAB_EPSILON, LAB_KAPPA, LINEAR_P3_TO_XYZ, LINEAR_SRGB_TO_XYZ, LMS_TO_OKLAB, LMS_TO_XYZ,
   OKLAB_TO_LMS, OKLCH_POWERLESS, XYZ_TO_LINEAR_P3, XYZ_TO_LINEAR_SRGB, XYZ_TO_LMS,
 } from './constants'
 import type { Gamut, Hex, Lab, Mat3, Oklab, Oklch, Rgb, Vec3 } from './types'
@@ -93,6 +93,24 @@ export function labToXyzD50(lab: Lab): Vec3 {
   const yr = lab[0] > LAB_KAPPA * LAB_EPSILON ? ((lab[0] + 16) / 116) ** 3 : lab[0] / LAB_KAPPA
   return [inv(fx) * D50[0], yr * D50[1], inv(fz) * D50[2]]
 }
+/**
+ * CIELAB relative to the D65 white, with no adaptation. The harmony and emotion models (Ou et al.) were fitted to colours
+ * measured on D65-like displays, so they take this Lab, not the D50 Lab above (which moves their scores by up to 0.13).
+ */
+export function xyzD65ToLab(xyz: Vec3): Lab {
+  const f = (t: number) => (t > LAB_EPSILON ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116)
+  const fx = f(xyz[0] / D65[0]), fy = f(xyz[1] / D65[1]), fz = f(xyz[2] / D65[2])
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
+}
+export function labD65ToXyz(lab: Lab): Vec3 {
+  const fy = (lab[0] + 16) / 116, fx = fy + lab[1] / 500, fz = fy - lab[2] / 200
+  const inv = (t: number) => (t ** 3 > LAB_EPSILON ? t ** 3 : (116 * t - 16) / LAB_KAPPA)
+  const yr = lab[0] > LAB_KAPPA * LAB_EPSILON ? fy ** 3 : lab[0] / LAB_KAPPA
+  return [inv(fx) * D65[0], yr * D65[1], inv(fz) * D65[2]]
+}
+export const oklabToLabD65 = (lab: Oklab): Lab => xyzD65ToLab(oklabToXyz(lab))
+export const labD65ToOklab = (lab: Lab): Oklab => xyzToOklab(labD65ToXyz(lab))
+export const rgbToLabD65 = (rgb: Rgb, gamut: Gamut = 'srgb'): Lab => xyzD65ToLab(mul(SPACES[gamut].toXyz, toLinear(rgb)))
 export const xyzD65ToD50 = (xyz: Vec3): Vec3 => mul(D65_TO_D50, xyz)
 export const xyzD50ToD65 = (xyz: Vec3): Vec3 => mul(D50_TO_D65, xyz)
 export const rgbToLab = (rgb: Rgb, gamut: Gamut = 'srgb'): Lab => xyzD50ToLab(xyzD65ToD50(mul(SPACES[gamut].toXyz, toLinear(rgb))))
