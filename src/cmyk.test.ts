@@ -97,6 +97,15 @@ describe('print model', () => {
     expect(m.cMax(blue.l, blue.h)).toBeLessThan(blue.c * 0.6)
     expect(m.lRange[1]).toBeGreaterThan(0.15)
   })
+  it('the wall has no holes or spikes near paper white: faint tints of every hue print', () => {
+    for (const l of [0.99, 0.975, 0.96]) {
+      const cs = Array.from({ length: 90 }, (_, j) => m.cMax(l, j * 4))
+      expect(cs.filter((c) => c === 0).length).toBe(0)
+      // A 2 % yellow tint is about 0.01 chroma at L 0.99; a hue with nothing next to a hue with plenty is a sampling hole.
+      expect(Math.min(...cs)).toBeGreaterThan(0.0005)
+    }
+  })
+
   it('the mesh is closed: every index is a vertex', () => {
     const g = m.mesh()
     expect(Math.max(...g.indices)).toBeLessThan(g.positions.length / 3)

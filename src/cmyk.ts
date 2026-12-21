@@ -225,8 +225,9 @@ export function printModel(text: string, o: PrintOptions): PrintModel {
     const i = li * H_BINS + hi
     if (p.c > (best[i] as number)) best[i] = p.c
   }
+  // Steps crowd toward zero ink (a power curve), so the faint tints near paper white are sampled too.
   const N = 24
-  const g = Array.from({ length: N + 1 }, (_, i) => i / N)
+  const g = Array.from({ length: N + 1 }, (_, i) => Math.pow(i / N, 1.7))
   for (const a of g) for (const b of g) for (const c of g) {
     for (const e of [0, 1]) { add([e, a, b, c * maxK]); add([a, e, b, c * maxK]); add([a, b, e, c * maxK]) }
     for (const kk of [0, maxK]) add([a, b, c, kk])
@@ -242,6 +243,18 @@ export function printModel(text: string, o: PrintOptions): PrintModel {
         if (prev >= 0 && l - prev > 1) for (let m = prev + 1; m < l; m++) wall[m * H_BINS + h] = lerp(wall[prev * H_BINS + h] as number, wall[l * H_BINS + h] as number, (m - prev) / (l - prev))
         prev = l
       }
+    }
+  }
+  // Then fill bands no sample reached around each lightness ring (hue is circular), so the wall has no spikes.
+  for (let l = 0; l < L_BINS; l++) {
+    const row = (h: number) => wall[l * H_BINS + (((h % H_BINS) + H_BINS) % H_BINS)] as number
+    const filled: number[] = []
+    for (let h = 0; h < H_BINS; h++) if (row(h) > 0) filled.push(h)
+    if (filled.length < 3 || filled.length === H_BINS) continue
+    for (let f = 0; f < filled.length; f++) {
+      const a = filled[f] as number, b0 = filled[(f + 1) % filled.length] as number
+      const b = b0 > a ? b0 : b0 + H_BINS
+      for (let m = a + 1; m < b; m++) wall[l * H_BINS + (m % H_BINS)] = lerp(row(a), row(b), (m - a) / (b - a))
     }
   }
   const lRange: [number, number] = [1, lMin]

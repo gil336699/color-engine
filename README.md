@@ -10,6 +10,8 @@ The colour maths shared by [Color Studio](https://gil336699.github.io/color-stud
 - **Colour-vision deficiency**: Viénot (protan, deutan) and Brettel (tritan) on linear sRGB, plus luminance grey and a value grey for the squint test.
 - **Contrast**: WCAG 2.2.
 - **Generators**: value plan, sunflower (golden angle), harmony schemes, chart colours (categorical, sequential, diverging), a painter's value series and a designer's accent set. Locks keep chosen colours.
+- **Print CMYK** from Fogra's measured press data (FOGRA51, FOGRA52, FOGRA39): CMYK to Lab, separation with medium GCR and an ink limit, and the printable gamut as walls and a mesh. Approximate; proof with your printer's profile.
+- **Gradients** blended in sRGB, linear light, OKLab or OKLCH, with checks of what each blend does (value bend, grey dip, step evenness in CIEDE2000), and CSS and SVG gradient files.
 - **Scores with reasons**: every check returns a sentence, its source and its evidence grade.
 - **Files**: a versioned palette file, paste-anything parsing, share links, and exports (CSS, SCSS, Tailwind 3 and 4, DTCG tokens, GIMP, ASE, ACO, SVG swatch card).
 
