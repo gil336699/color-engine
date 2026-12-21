@@ -34,12 +34,23 @@ const rgbOf = (s: Swatch): Rgb => parseHex(s.hex) ?? fit(s.lch)
 const steps = (d: number) => Math.round(d / JND)
 const fmt = (v: number, d = 2) => v.toFixed(d)
 
-/** The closest pair under one kind of vision. */
+/** Pairs a palette keeps close on purpose: a background and the surface of a card on it. */
+const QUIET = new Set(['Background', 'Surface'])
+const quietPair = (a: Swatch | undefined, b: Swatch | undefined) => !!a?.role && !!b?.role && a.role !== b.role && QUIET.has(a.role) && QUIET.has(b.role)
+
+/** Options for `scorePalette`. */
+export interface ScoreOptions {
+  /** A diverging scale: the two sides share values on purpose, so value steps are checked within each side. */
+  readonly diverging?: boolean
+}
+
+/** The closest pair under one kind of vision, leaving out pairs kept close on purpose. */
 function closest(list: readonly Swatch[], vision: Vision): { d: number; pair: [number, number] } {
   const labs: Oklab[] = list.map((s) => rgbToOklab(simulate(rgbOf(s), vision)))
   let d = Infinity
   let pair: [number, number] = [0, 0]
   for (let i = 0; i < labs.length; i++) for (let j = i + 1; j < labs.length; j++) {
+    if (quietPair(list[i], list[j])) continue
     const e = deltaEOK(labs[i] as Oklab, labs[j] as Oklab)
     if (e < d) { d = e; pair = [i, j] }
   }
@@ -61,11 +72,16 @@ export function hueFamilies(list: readonly Swatch[]): number {
 
 const verdict = (v: number, good: number, fair: number): Verdict => (v >= good ? 'good' : v >= fair ? 'fair' : 'weak')
 
-/** Check a palette. `use` changes which checks matter (for example, hue count is not a fault in chart colours). */
-export function scorePalette(list: readonly Swatch[], use: Use = 'any'): Reason[] {
+/**
+ * Check a palette. `use` changes which checks matter (for example, hue count is not a fault in chart colours). Pairs a
+ * palette keeps close on purpose (Background and Surface roles) are left out of the closeness checks.
+ */
+export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: ScoreOptions = {}): Reason[] {
   const out: Reason[] = []
   if (list.length === 0) return out
   const name = (i: number) => list[i]?.name || `Colour ${i + 1}`
+  const quiet = list.some((a, i) => list.some((b, j) => j > i && quietPair(a, b)))
+  const quietNote = quiet ? ' Background and Surface are close on purpose, so they are left out.' : ''
   const values = list.map((s) => toe(s.lch.l) * 100)
   const hi = Math.max(...values), lo = Math.min(...values)
 
@@ -79,25 +95,37 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any'): Reason[
   })
 
   if (list.length >= 2) {
-    const order = values.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v)
+    // A diverging scale is checked side by side: colours 0..mid and mid..end, in palette order.
+    const mid = (list.length - 1) / 2
+    const sides = opts.diverging && list.length >= 3
+      ? [values.map((v, i) => ({ v, i })).filter(({ i }) => i <= mid), values.map((v, i) => ({ v, i })).filter(({ i }) => i >= mid)]
+      : [values.map((v, i) => ({ v, i }))]
     let gap = Infinity
     let pair: [number, number] = [0, 0]
-    for (let k = 0; k + 1 < order.length; k++) {
-      const a = order[k], b = order[k + 1]
-      if (a && b && a.v - b.v < gap) { gap = a.v - b.v; pair = [a.i, b.i] }
+    for (const side of sides) {
+      const order = [...side].sort((a, b) => b.v - a.v)
+      for (let k = 0; k + 1 < order.length; k++) {
+        const a = order[k], b = order[k + 1]
+        if (a && b && !quietPair(list[a.i], list[b.i]) && a.v - b.v < gap) { gap = a.v - b.v; pair = [a.i, b.i] }
+      }
     }
+    if (!Number.isFinite(gap)) gap = 0
     out.push({
       id: 'value-steps', label: 'Value steps', value: gap, text: `${Math.round(gap)} apart`, verdict: verdict(gap, 8, 4), pair,
-      sentence: gap >= 8
-        ? `Every colour has its own value: the closest two, ${name(pair[0])} and ${name(pair[1])}, are ${Math.round(gap)} apart, so they stay apart in grayscale.`
-        : `${name(pair[0])} and ${name(pair[1])} have almost the same value (${Math.round(gap)} apart). In grayscale, or with a squint, they merge.`,
+      sentence: (sides.length === 2
+        ? gap >= 8
+          ? `Each side steps in value: the closest two on one side, ${name(pair[0])} and ${name(pair[1])}, are ${Math.round(gap)} apart. The two sides mirror each other in value on purpose; their hues tell them apart.`
+          : `On one side, ${name(pair[0])} and ${name(pair[1])} have almost the same value (${Math.round(gap)} apart). In grayscale they merge.`
+        : gap >= 8
+          ? `Every colour has its own value: the closest two, ${name(pair[0])} and ${name(pair[1])}, are ${Math.round(gap)} apart, so they stay apart in grayscale.`
+          : `${name(pair[0])} and ${name(pair[1])} have almost the same value (${Math.round(gap)} apart). In grayscale, or with a squint, they merge.`) + quietNote,
       grade: 'A', source: 'Value structure: Livingstone 2002; ColorBrewer',
     })
 
     const n = closest(list, 'normal')
     out.push({
       id: 'distinct', label: 'Closest pair', value: n.d, text: fmt(n.d), verdict: verdict(n.d, 0.08, 0.04), pair: n.pair,
-      sentence: `The closest pair, ${name(n.pair[0])} and ${name(n.pair[1])}, are ${fmt(n.d)} apart, about ${steps(n.d)} just-noticeable steps.${n.d < JND ? ' They are less than one just-noticeable step apart. Most people will see them as the same colour.' : n.d < 0.04 ? ' Side by side they can be told apart, but not in small marks or far apart.' : ''}`,
+      sentence: `The closest pair, ${name(n.pair[0])} and ${name(n.pair[1])}, are ${fmt(n.d)} apart, about ${steps(n.d)} just-noticeable steps.${n.d < JND ? ' They are less than one just-noticeable step apart. Most people will see them as the same colour.' : n.d < 0.04 ? ' Side by side they can be told apart, but not in small marks or far apart.' : ''}${quietNote}`,
       grade: 'standard', source: 'ΔEOK, CSS Color 4 (one step ≈ 0.02)',
     })
 

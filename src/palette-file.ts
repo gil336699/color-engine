@@ -26,7 +26,44 @@ export interface PaletteDoc {
   readonly recipe?: Recipe
 }
 
-export type Parsed = { ok: true; doc: PaletteDoc } | { ok: false; error: string }
+/** A read palette, with a note when something in it was left out (an unknown rule, colours past 64). */
+export type Parsed = { ok: true; doc: PaletteDoc; note?: string } | { ok: false; error: string }
+
+/** Most colours a palette holds. */
+export const MAX_COLORS = 64
+
+const RULES: readonly Recipe['rule'][] = ['value-plan', 'sunflower', 'harmony', 'data', 'value-series', 'accent']
+const SCHEMES: readonly string[] = ['analogous', 'complementary', 'split', 'triad', 'square']
+const DATA_KINDS: readonly string[] = ['categorical', 'sequential', 'diverging']
+const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
+
+/**
+ * A recipe from a file or link, checked field by field. A rule this version does not know (from a newer app) gives
+ * no recipe: the colours still open as they are, and `unknown` names the rule for the message.
+ */
+export function cleanRecipe(raw: unknown): { recipe?: Recipe; unknown?: string } {
+  if (!raw || typeof raw !== 'object') return {}
+  const o = raw as Record<string, unknown>
+  if (typeof o.rule !== 'string') return {}
+  if (!RULES.includes(o.rule as Recipe['rule'])) return { unknown: o.rule.slice(0, 40) }
+  if (!num(o.seed, 0, 2 ** 32) || !num(o.n, 1, MAX_COLORS)) return {}
+  const r: Record<string, unknown> = { rule: o.rule, seed: Math.round(o.seed), n: Math.round(o.n) }
+  if (num(o.hue, -1e6, 1e6)) r.hue = o.hue
+  if (num(o.families, 1, MAX_COLORS)) r.families = Math.round(o.families)
+  if (typeof o.scheme === 'string' && SCHEMES.includes(o.scheme)) r.scheme = o.scheme
+  if (typeof o.data === 'string' && DATA_KINDS.includes(o.data)) r.data = o.data
+  if (num(o.light, 0, 100)) r.light = o.light
+  if (num(o.dark, 0, 100)) r.dark = o.dark
+  if (num(o.strength, 0, 1)) r.strength = o.strength
+  return { recipe: r as unknown as Recipe }
+}
+
+const notes = (...list: (string | undefined)[]): { note?: string } => {
+  const t = list.filter(Boolean).join(' ')
+  return t ? { note: t } : {}
+}
+const unknownNote = (rule?: string) => (rule ? `This palette was made with a rule this version does not know (${rule}). Its colours are opened as they are.` : undefined)
+const cutNote = (n: number) => (n > MAX_COLORS ? `Only the first ${MAX_COLORS} of ${n} colours were opened.` : undefined)
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4
 
@@ -55,8 +92,9 @@ export function docSwatches(doc: PaletteDoc): Swatch[] {
   return renamed(list, list.map((s) => (s.name ? s : null)))
 }
 
-const docOf = (hexes: string[], name = 'Pasted palette'): PaletteDoc => ({
-  schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name, gamut: 'srgb', colors: hexes.map((h) => ({ hex: h.toLowerCase() as Hex })),
+const docOf = (hexes: string[], name = 'Pasted palette', names: readonly string[] = []): PaletteDoc => ({
+  schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name, gamut: 'srgb',
+  colors: hexes.slice(0, MAX_COLORS).map((h, i) => ({ hex: h.toLowerCase() as Hex, ...(names[i] ? { name: names[i].slice(0, 60) } : {}) })),
 })
 
 function checkDoc(o: Record<string, unknown>): Parsed {
@@ -78,9 +116,12 @@ function checkDoc(o: Record<string, unknown>): Parsed {
     })
   }
   const gamut: Gamut = o.gamut === 'p3' ? 'p3' : 'srgb'
-  const rec = o.recipe as Recipe | undefined
-  const recipeOk = !!rec && typeof rec === 'object' && typeof rec.rule === 'string' && typeof rec.seed === 'number' && typeof rec.n === 'number'
-  return { ok: true, doc: { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: typeof o.name === 'string' ? o.name.slice(0, 80) : 'Palette', gamut, colors: colors.slice(0, 64), ...(recipeOk ? { recipe: rec } : {}) } }
+  const { recipe, unknown } = cleanRecipe(o.recipe)
+  return {
+    ok: true,
+    doc: { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: typeof o.name === 'string' ? o.name.slice(0, 80) : 'Palette', gamut, colors: colors.slice(0, MAX_COLORS), ...(recipe ? { recipe } : {}) },
+    ...notes(unknownNote(unknown), cutNote(colors.length)),
+  }
 }
 
 /**
@@ -90,26 +131,40 @@ function checkDoc(o: Record<string, unknown>): Parsed {
 export function parsePalette(text: string): Parsed {
   const t = text.trim()
   if (!t) return { ok: false, error: 'Nothing to read. Paste hex codes like #3a7bd5, a palette file or a Coolors link.' }
+  // Images and other binary files read as text are full of control characters (a PNG starts with \x89PNG and NULs).
+  let control = 0
+  for (let i = 0; i < Math.min(t.length, 4096); i++) {
+    const c = t.charCodeAt(i)
+    if (c <= 8 || (c >= 14 && c <= 31) || c === 0xfffd) control++
+  }
+  if (/^\uFFFD?PNG/.test(t) || control > 8) return { ok: false, error: 'This looks like an image or another binary file. Color Studio opens palette files, CSS, GIMP palettes and text with hex codes.' }
   if (t.startsWith('{') || t.startsWith('[')) {
     try {
       const j = JSON.parse(t) as unknown
-      if (Array.isArray(j) && j.every((x) => typeof x === 'string' && parseHex(x))) return { ok: true, doc: docOf(j.map((x: string) => toHex(parseHex(x) as [number, number, number]))) }
+      if (Array.isArray(j) && j.every((x) => typeof x === 'string' && parseHex(x))) return { ok: true, doc: docOf(j.map((x: string) => toHex(parseHex(x) as [number, number, number]))), ...notes(cutNote(j.length)) }
       if (j && typeof j === 'object' && (j as Record<string, unknown>).schema === PALETTE_SCHEMA) return checkDoc(j as Record<string, unknown>)
     } catch { /* not JSON: fall through to text */ }
   }
   if (/^GIMP Palette/.test(t)) {
     const name = /^Name:\s*(.+)$/m.exec(t)?.[1]?.trim()
-    const hexes: string[] = []
+    const hexes: string[] = [], names: string[] = []
     for (const line of t.split(/\r?\n/)) {
-      const m = /^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})/.exec(line)
-      if (m) hexes.push(toHex([Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255]))
+      const m = /^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})(?:\s+(.*))?$/.exec(line)
+      if (!m) continue
+      hexes.push(toHex([Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255]))
+      const label = (m[4] ?? '').trim()
+      names.push(label && label !== 'Untitled' && !/^#?[0-9a-f]{6}$/i.test(label) ? label : '')
     }
-    if (hexes.length) return { ok: true, doc: docOf(hexes.slice(0, 64), name) }
+    if (hexes.length) return { ok: true, doc: docOf(hexes, name, names), ...notes(cutNote(hexes.length)) }
   }
   const found = t.match(/(?:#|\b)[0-9a-f]{6}\b/gi) ?? []
-  const hexes = found.map((h) => `#${h.replace('#', '').toLowerCase()}`).filter((h) => isHex(h))
+  // A bare six-letter word made only of a–f ("decade", "facade") is a word, not a colour, unless the text is nothing
+  // but hex codes. With a # or a digit in it, it is a colour.
+  const onlyHex = t.replace(/(?:#|\b)[0-9a-f]{6}\b/gi, '').replace(/https?:\/\/\S*?(?=[0-9a-f]{6})/gi, '').replace(/[\s,;\-"'[\]()]/g, '') === ''
+  const kept = found.filter((h) => h.startsWith('#') || /\d/.test(h) || onlyHex)
+  const hexes = kept.map((h) => `#${h.replace('#', '').toLowerCase()}`).filter((h) => isHex(h))
   if (hexes.length === 0) return { ok: false, error: 'No colours found. Paste hex codes like #3a7bd5, a palette file or a Coolors link.' }
-  return { ok: true, doc: docOf(hexes.slice(0, 64)) }
+  return { ok: true, doc: docOf(hexes), ...notes(cutNote(hexes.length)) }
 }
 
 /** A palette as the text after # in a link: colours, name, gamut, wide colours and the recipe. */
@@ -122,6 +177,9 @@ export function shareHash(doc: PaletteDoc): string {
   if (wide.replace(/;/g, '')) q.set('o', wide)
   const names = doc.colors.map((c) => c.name ?? '').join('~')
   if (names.replace(/~/g, '')) q.set('c', names)
+  const roles = doc.colors.map((c) => c.role ?? '').join('~')
+  if (roles.replace(/~/g, '')) q.set('ro', roles)
+  if (doc.colors.some((c) => c.locked)) q.set('k', doc.colors.map((c) => (c.locked ? '1' : '0')).join(''))
   if (doc.recipe) q.set('r', JSON.stringify(doc.recipe))
   return q.toString()
 }
@@ -135,14 +193,18 @@ export function parseShare(hash: string): PaletteDoc | null {
   if (!hexes.length || !hexes.every(isHex)) return null
   const wide = (q.get('o') ?? '').split(';')
   const names = (q.get('c') ?? '').split('~')
+  const roles = (q.get('ro') ?? '').split('~')
+  const locks = q.get('k') ?? ''
   let recipe: Recipe | undefined
-  try { const r = JSON.parse(q.get('r') ?? 'null') as Recipe | null; if (r && typeof r.rule === 'string' && typeof r.seed === 'number' && typeof r.n === 'number') recipe = r } catch { recipe = undefined }
-  const colors = hexes.slice(0, 64).map((hex, i): PaletteColor => {
+  try { recipe = cleanRecipe(JSON.parse(q.get('r') ?? 'null')).recipe } catch { recipe = undefined }
+  const colors = hexes.slice(0, MAX_COLORS).map((hex, i): PaletteColor => {
     const w = wide[i]?.split(',').map((x) => (x === '' ? null : Number(x)))
     const ok = w && w.length === 3 && typeof w[0] === 'number' && typeof w[1] === 'number' && Number.isFinite(w[0]) && Number.isFinite(w[1])
     return {
       hex: hex as Hex,
       ...(names[i] ? { name: names[i]!.slice(0, 60) } : {}),
+      ...(roles[i] ? { role: roles[i]!.slice(0, 60) } : {}),
+      ...(locks[i] === '1' ? { locked: true } : {}),
       ...(ok ? { oklch: [w[0] as number, w[1] as number, typeof w[2] === 'number' && Number.isFinite(w[2]) ? w[2] : null] as const } : {}),
     }
   })

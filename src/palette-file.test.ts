@@ -29,6 +29,36 @@ describe('palette file', () => {
     expect(hexes('["#eceff2", "#deaca1"]')).toEqual(['#eceff2', '#deaca1'])
     expect(hexes('GIMP Palette\nName: X\n#\n236 239 242\tMist\n 87 150 129\tJade\n')).toEqual(['#eceff2', '#579681'])
   })
+  it('keeps GIMP colour names, and says when colours past 64 are left out', () => {
+    const p = parsePalette('GIMP Palette\nName: X\n#\n236 239 242\tMist\n 87 150 129\tUntitled\n')
+    expect(p.ok && p.doc.colors.map((c) => c.name)).toEqual(['Mist', undefined])
+    const many = Array.from({ length: 70 }, (_, i) => `#${i.toString(16).padStart(2, '0')}3344`).join(' ')
+    const q = parsePalette(many)
+    expect(q.ok && q.doc.colors.length).toBe(64)
+    expect(q.ok && q.note).toMatch(/first 64 of 70/)
+  })
+  it('words made of the letters a to f are not colours; images are refused', () => {
+    const p = parsePalette('A decade of facade work, in #3a7bd5.')
+    expect(p.ok && p.doc.colors.map((c) => c.hex)).toEqual(['#3a7bd5'])
+    expect(parsePalette('We spent a decade on the facade.').ok).toBe(false)
+    expect(parsePalette('#decade #facade').ok).toBe(true)
+    const png = String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0) + ' #ffffff'
+    const bad = parsePalette(png)
+    expect(!bad.ok && bad.error).toMatch(/image/)
+  })
+  it('a rule from a newer version opens the colours, drops the recipe and says why', () => {
+    const doc = { schema: PALETTE_SCHEMA, version: 1, name: 'New', gamut: 'srgb', colors: [{ hex: '#112233' }, { hex: '#ddeeff' }], recipe: { rule: 'gradient-map', seed: 1, n: 2 } }
+    const p = parsePalette(JSON.stringify(doc))
+    expect(p.ok).toBe(true)
+    expect(p.ok && p.doc.recipe).toBeUndefined()
+    expect(p.ok && p.note).toMatch(/gradient-map/)
+    const link = parseShare(`#p=112233-ddeeff&r=${encodeURIComponent(JSON.stringify(doc.recipe))}`)
+    expect(link?.colors.length).toBe(2)
+    expect(link?.recipe).toBeUndefined()
+    // A recipe with a bad field keeps only the good fields.
+    const q = parsePalette(JSON.stringify({ ...doc, recipe: { rule: 'harmony', seed: 3, n: 2, scheme: 'wild', light: 300 } }))
+    expect(q.ok && q.doc.recipe).toEqual({ rule: 'harmony', seed: 3, n: 2 })
+  })
   it('bad input gets a plain message', () => {
     const bad = (t: string) => { const p = parsePalette(t); return p.ok ? '' : p.error }
     expect(bad('hello')).toMatch(/No colours found/)
@@ -44,5 +74,12 @@ describe('palette file', () => {
     expect(back?.colors.map((c) => c.name)).toEqual(doc.colors.map((c) => c.name))
     expect(back?.recipe).toEqual(doc.recipe)
     expect(parseShare('#x=1')).toBeNull()
+  })
+  it('share links keep roles and locks', () => {
+    const roled = list.map((s, i) => (i === 0 ? { ...s, role: 'accent' } : s))
+    const doc = toDoc(roled, { locked: [true, false, true] })
+    const back = parseShare(shareHash(doc))
+    expect(back?.colors[0]?.role).toBe('accent')
+    expect(back?.colors.map((c) => !!c.locked).slice(0, 3)).toEqual([true, false, true])
   })
 })

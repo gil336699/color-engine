@@ -33,6 +33,18 @@ describe('scores', () => {
     expect(get(r, 'hue-families').value).toBe(1)
     expect(get(r, 'hue-families').verdict).not.toBe('good')
   })
+  it('an accent set is not faulted for its quiet background and surface', () => {
+    const r = scorePalette(generate({ rule: 'accent', seed: 4, n: 5 }), 'design')
+    for (const id of ['value-steps', 'distinct', 'red-green'] as const) expect(get(r, id).verdict).toBe('good')
+    expect(get(r, 'distinct').sentence).toContain('on purpose')
+  })
+  it('a diverging scale is checked side by side: its mirrored values are not a fault', () => {
+    const p = generate({ rule: 'data', data: 'diverging', seed: 3, n: 7 })
+    expect(get(scorePalette(p, 'data'), 'value-steps').verdict).toBe('weak')
+    const r = get(scorePalette(p, 'data', { diverging: true }), 'value-steps')
+    expect(r.verdict).toBe('good')
+    expect(r.sentence).toContain('mirror')
+  })
   it('every reason carries a source and a grade', () => {
     for (const x of scorePalette(generate({ rule: 'harmony', seed: 2, n: 5 }))) { expect(x.source.length).toBeGreaterThan(5); expect(x.grade).toBeTruthy() }
   })

@@ -75,7 +75,19 @@ describe('rule notes match what the rule does', () => {
 describe('sunflower', () => {
   it('hues turn by the golden angle', () => {
     const p = generate({ rule: 'sunflower', seed: 3, n: 6, hue: 20, strength: 0.5 })
-    p.forEach((s, i) => expect(Math.abs(((s.lch.h - (20 + i * GOLDEN_ANGLE)) % 360 + 540) % 360 - 180)).toBeLessThan(0.5))
+    // Every hue is the base plus a whole number of golden-angle turns, and each number from 0 to n−1 is used once.
+    const turns = p.map((s) => {
+      for (let m = -5; m <= 5; m++) if (Math.abs(((s.lch.h - (20 + m * GOLDEN_ANGLE)) % 360 + 540) % 360 - 180) < 0.5) return Math.abs(m)
+      return -1
+    })
+    expect([...turns].sort()).toEqual([0, 1, 2, 3, 4, 5])
+  })
+  it('with a base hue set, Shuffle still changes the palette, built from that hue', () => {
+    for (const rule of ['sunflower', 'value-plan'] as const) {
+      const hexes = new Set([1, 2, 3, 4, 5, 6].map((seed) => generate({ rule, seed, n: 5, hue: 250 }).map((s) => s.hex).join()))
+      expect(hexes.size).toBeGreaterThan(2)
+      for (const seed of [1, 2, 3]) expect(generate({ rule, seed, n: 5, hue: 250 }).some((s) => Math.abs(((s.lch.h - 250 + 540) % 360) - 180) < 1)).toBe(true)
+    }
   })
 })
 
@@ -109,6 +121,15 @@ describe('painter and designer sets', () => {
     const d0 = ((p[0]!.lch.h - 150 + 540) % 360) - 180, d8 = ((p[8]!.lch.h - 150 + 540) % 360) - 180
     expect(d0).toBeLessThan(0) // toward orange (70°)
     expect(d8).toBeGreaterThan(0) // toward blue (265°)
+  })
+  it('accent set keeps its roles around a locked accent, and Calm to vivid changes it', () => {
+    const first = generate({ rule: 'accent', seed: 4, n: 5 })
+    const accent = first[3]!
+    const again = generate({ rule: 'accent', seed: 99, n: 5 }, 'srgb', [null, null, null, accent, null])
+    const opposite = ((again[2]!.lch.h - accent.lch.h + 540) % 360) - 180
+    expect(Math.abs(Math.abs(opposite) - 180)).toBeLessThan(2)
+    const calm = generate({ rule: 'accent', seed: 4, n: 5, strength: 0.4 })
+    expect(calm[3]!.lch.c).toBeLessThan(first[3]!.lch.c * 0.6)
   })
   it('accent set: text passes AAA on the background; the accent is the loudest colour', () => {
     const p = generate({ rule: 'accent', seed: 10, n: 5 })

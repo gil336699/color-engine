@@ -60,22 +60,34 @@ export function makeSwatch(p: Oklch, gamut: Gamut = 'srgb', name = '', role?: st
 
 type Plan = { lch: Oklch; role?: string }[]
 
+/**
+ * With a base hue set, the seed no longer picks the hue, so it picks where the golden-angle walk starts and which way it
+ * turns. Shuffle still gives new palettes, all built from the chosen hue.
+ */
+function walk(r: Recipe, rand: () => number, k: number): (i: number) => number {
+  if (r.hue === undefined || k < 2) return (i) => i
+  const start = Math.floor(rand() * k), dir = rand() < 0.5 ? -1 : 1
+  return (i) => dir * ((i + start) % k)
+}
+
 function valuePlan(r: Recipe, base: number, rand: () => number, gamut: Gamut): Plan {
   const n = r.n, k = Math.max(1, Math.min(n, Math.round(r.families ?? n)))
   const share = r.strength ?? 0.6
+  const step = walk(r, rand, k)
   return steps(n, r.light ?? 95, r.dark ?? 22).map((v, i) => {
-    const family = k === n ? i : i % k
+    const family = step(k === n ? i : i % k)
     const jitter = k === n ? 0 : (rand() - 0.5) * 24
     const lch = at(v, base + family * GOLDEN_ANGLE + jitter, share, gamut)
     return { lch: { ...lch, c: lch.c * calm(lch.l) } }
   })
 }
 
-function sunflower(r: Recipe, base: number, gamut: Gamut): Plan {
+function sunflower(r: Recipe, base: number, rand: () => number, gamut: Gamut): Plan {
   const top = r.light ?? 88, bottom = r.dark ?? 40, share = r.strength ?? 0.75
+  const step = walk(r, rand, r.n)
   return Array.from({ length: r.n }, (_, i) => {
     const radius = Math.sqrt((i + 0.5) / r.n) // even area per seed, as in a sunflower head
-    return { lch: at(top + (bottom - top) * radius, base + i * GOLDEN_ANGLE, share, gamut) }
+    return { lch: at(top + (bottom - top) * radius, base + step(i) * GOLDEN_ANGLE, share, gamut) }
   })
 }
 
@@ -167,15 +179,15 @@ function valueSeries(r: Recipe, base: number, gamut: Gamut): Plan {
 }
 
 /** Designers: tinted neutrals, a main colour and one loud accent opposite in hue; text passes WCAG AAA on the background. */
-function accentSet(base: number, gamut: Gamut): Plan {
+function accentSet(base: number, strength: number, gamut: Gamut): Plan {
   const accentHue = norm(base + 180)
   const k = cusp(accentHue, gamut)
   const accentL = Math.min(0.78, Math.max(0.6, k.l))
   return [
     { lch: { l: 0.975, c: 0.008, h: norm(base) }, role: 'Background' },
     { lch: { l: 0.92, c: 0.018, h: norm(base) }, role: 'Surface' },
-    { lch: { ...at(48, base, 0.8, gamut) }, role: 'Main' },
-    { lch: { l: accentL, c: cMax(accentL, accentHue, gamut) * 0.95, h: accentHue }, role: 'Accent' },
+    { lch: { ...at(48, base, 0.84 * strength, gamut) }, role: 'Main' },
+    { lch: { l: accentL, c: cMax(accentL, accentHue, gamut) * strength, h: accentHue }, role: 'Accent' },
     { lch: { l: 0.24, c: 0.02, h: norm(base) }, role: 'Text' },
   ]
 }
@@ -187,19 +199,22 @@ function accentSet(base: number, gamut: Gamut): Plan {
 export function generate(r: Recipe, gamut: Gamut = 'srgb', locked: readonly (Swatch | null | undefined)[] = []): Swatch[] {
   const rand = mulberry32(r.seed)
   const drawn = rand() * 360
-  const base = r.hue ?? drawn
+  let base = r.hue ?? drawn
+  // An accent set keeps its roles around a locked colour: the main colour's hue, or the hue opposite the accent.
+  const lockedHue = (i: number) => { const h = locked[i]?.lch.h; return h !== undefined && Number.isFinite(h) ? h : undefined }
+  if (r.rule === 'accent') base = lockedHue(2) ?? (lockedHue(3) !== undefined ? norm((lockedHue(3) as number) + 180) : base)
   const n = Math.max(1, Math.min(32, Math.round(r.n)))
   const rr = { ...r, n }
   let plan: Plan
   switch (r.rule) {
     case 'value-plan': plan = valuePlan(rr, base, rand, gamut); break
-    case 'sunflower': plan = sunflower(rr, base, gamut); break
+    case 'sunflower': plan = sunflower(rr, base, rand, gamut); break
     case 'harmony': plan = harmony(rr, base, rand, gamut); break
     case 'data':
       plan = r.data === 'sequential' ? sequential(rr, base, rand, gamut) : r.data === 'diverging' ? diverging(rr, base, rand, gamut) : categorical(rr, rand, gamut)
       break
     case 'value-series': plan = valueSeries(rr, base, gamut); break
-    case 'accent': plan = accentSet(base, gamut); break
+    case 'accent': plan = accentSet(base, r.strength ?? 0.95, gamut); break
   }
   const made = plan.map((p, i) => locked[i] ?? makeSwatch(p.lch, gamut, '', p.role))
   return renamed(made, locked)
