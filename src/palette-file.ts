@@ -1,0 +1,153 @@
+// The palette file every app reads and writes, plus pasting colours in and sharing a palette as a link.
+import type { Recipe } from './generate'
+import { renamed } from './generate'
+import { isHex, oklchToRgb, parseHex, rgbToOklch, toHex } from './spaces'
+import { fit } from './gamut'
+import type { Gamut, Hex, Swatch } from './types'
+
+export const PALETTE_SCHEMA = 'color-studio/palette'
+export const PALETTE_VERSION = 1
+
+export interface PaletteColor {
+  readonly hex: Hex
+  readonly name?: string
+  readonly role?: string
+  /** OKLCH (hue null when grey). Present when the colour is outside sRGB (Display P3), so it is kept exactly. */
+  readonly oklch?: readonly [number, number, number | null]
+  readonly locked?: boolean
+}
+
+export interface PaletteDoc {
+  readonly schema: typeof PALETTE_SCHEMA
+  readonly version: number
+  readonly name: string
+  readonly gamut: Gamut
+  readonly colors: readonly PaletteColor[]
+  readonly recipe?: Recipe
+}
+
+export type Parsed = { ok: true; doc: PaletteDoc } | { ok: false; error: string }
+
+const r4 = (v: number) => Math.round(v * 1e4) / 1e4
+
+/** A palette as a file. */
+export function toDoc(list: readonly Swatch[], o: { name?: string; gamut?: Gamut; recipe?: Recipe; locked?: readonly boolean[] } = {}): PaletteDoc {
+  const gamut = o.gamut ?? 'srgb'
+  const colors = list.map((s, i): PaletteColor => {
+    const wide = gamut !== 'srgb' && toHex(oklchToRgb(s.lch)) !== s.hex
+    return {
+      hex: s.hex,
+      ...(s.name ? { name: s.name } : {}),
+      ...(s.role ? { role: s.role } : {}),
+      ...(wide ? { oklch: [r4(s.lch.l), r4(s.lch.c), Number.isFinite(s.lch.h) ? r4(s.lch.h) : null] as const } : {}),
+      ...(o.locked?.[i] ? { locked: true } : {}),
+    }
+  })
+  return { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: o.name ?? 'Palette', gamut, colors, ...(o.recipe ? { recipe: o.recipe } : {}) }
+}
+
+/** The swatches in a file. Colours without a name get one. */
+export function docSwatches(doc: PaletteDoc): Swatch[] {
+  const list = doc.colors.map((c): Swatch => {
+    const lch = c.oklch ? { l: c.oklch[0], c: c.oklch[1], h: c.oklch[2] ?? NaN } : rgbToOklch(parseHex(c.hex) ?? [0, 0, 0])
+    return { lch, hex: c.hex, name: c.name ?? '', ...(c.role ? { role: c.role } : {}) }
+  })
+  return renamed(list, list.map((s) => (s.name ? s : null)))
+}
+
+const docOf = (hexes: string[], name = 'Pasted palette'): PaletteDoc => ({
+  schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name, gamut: 'srgb', colors: hexes.map((h) => ({ hex: h.toLowerCase() as Hex })),
+})
+
+function checkDoc(o: Record<string, unknown>): Parsed {
+  if (typeof o.version !== 'number' || o.version < 1) return { ok: false, error: 'This palette file has no version number, so it cannot be read safely.' }
+  if (o.version > PALETTE_VERSION) return { ok: false, error: `This palette was made by a newer Color Studio (file version ${o.version}). Update the app to open it.` }
+  if (!Array.isArray(o.colors) || o.colors.length === 0) return { ok: false, error: 'This palette file has no colours in it.' }
+  const colors: PaletteColor[] = []
+  for (const c of o.colors as unknown[]) {
+    const cc = c as Record<string, unknown> | null
+    if (!cc || !isHex(cc.hex)) return { ok: false, error: 'A colour in this file has no valid hex value (like #3a7bd5).' }
+    const w: unknown[] | null = Array.isArray(cc.oklch) ? (cc.oklch as unknown[]) : null
+    const ok = !!w && w.length === 3 && typeof w[0] === 'number' && typeof w[1] === 'number'
+    colors.push({
+      hex: cc.hex.toLowerCase() as Hex,
+      ...(typeof cc.name === 'string' ? { name: cc.name.slice(0, 60) } : {}),
+      ...(typeof cc.role === 'string' ? { role: cc.role.slice(0, 60) } : {}),
+      ...(ok && w ? { oklch: [w[0] as number, w[1] as number, typeof w[2] === 'number' ? w[2] : null] as const } : {}),
+      ...(cc.locked === true ? { locked: true } : {}),
+    })
+  }
+  const gamut: Gamut = o.gamut === 'p3' ? 'p3' : 'srgb'
+  const rec = o.recipe as Recipe | undefined
+  const recipeOk = !!rec && typeof rec === 'object' && typeof rec.rule === 'string' && typeof rec.seed === 'number' && typeof rec.n === 'number'
+  return { ok: true, doc: { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: typeof o.name === 'string' ? o.name.slice(0, 80) : 'Palette', gamut, colors: colors.slice(0, 64), ...(recipeOk ? { recipe: rec } : {}) } }
+}
+
+/**
+ * Read colours from text: a Color Studio file, a JSON list of hex codes, a GIMP palette, CSS, a Coolors link, or any
+ * text with hex codes in it. Bad input gets a plain message and changes nothing.
+ */
+export function parsePalette(text: string): Parsed {
+  const t = text.trim()
+  if (!t) return { ok: false, error: 'Nothing to read. Paste hex codes like #3a7bd5, a palette file or a Coolors link.' }
+  if (t.startsWith('{') || t.startsWith('[')) {
+    try {
+      const j = JSON.parse(t) as unknown
+      if (Array.isArray(j) && j.every((x) => typeof x === 'string' && parseHex(x))) return { ok: true, doc: docOf(j.map((x: string) => toHex(parseHex(x) as [number, number, number]))) }
+      if (j && typeof j === 'object' && (j as Record<string, unknown>).schema === PALETTE_SCHEMA) return checkDoc(j as Record<string, unknown>)
+    } catch { /* not JSON: fall through to text */ }
+  }
+  if (/^GIMP Palette/.test(t)) {
+    const name = /^Name:\s*(.+)$/m.exec(t)?.[1]?.trim()
+    const hexes: string[] = []
+    for (const line of t.split(/\r?\n/)) {
+      const m = /^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})/.exec(line)
+      if (m) hexes.push(toHex([Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255]))
+    }
+    if (hexes.length) return { ok: true, doc: docOf(hexes.slice(0, 64), name) }
+  }
+  const found = t.match(/(?:#|\b)[0-9a-f]{6}\b/gi) ?? []
+  const hexes = found.map((h) => `#${h.replace('#', '').toLowerCase()}`).filter((h) => isHex(h))
+  if (hexes.length === 0) return { ok: false, error: 'No colours found. Paste hex codes like #3a7bd5, a palette file or a Coolors link.' }
+  return { ok: true, doc: docOf(hexes.slice(0, 64)) }
+}
+
+/** A palette as the text after # in a link: colours, name, gamut, wide colours and the recipe. */
+export function shareHash(doc: PaletteDoc): string {
+  const q = new URLSearchParams()
+  q.set('p', doc.colors.map((c) => c.hex.slice(1)).join('-'))
+  if (doc.name) q.set('n', doc.name)
+  if (doc.gamut !== 'srgb') q.set('g', doc.gamut)
+  const wide = doc.colors.map((c) => (c.oklch ? `${c.oklch[0]},${c.oklch[1]},${c.oklch[2] ?? ''}` : '')).join(';')
+  if (wide.replace(/;/g, '')) q.set('o', wide)
+  const names = doc.colors.map((c) => c.name ?? '').join('~')
+  if (names.replace(/~/g, '')) q.set('c', names)
+  if (doc.recipe) q.set('r', JSON.stringify(doc.recipe))
+  return q.toString()
+}
+
+/** Read a shared link's hash (with or without the leading #). Null when it holds no palette. */
+export function parseShare(hash: string): PaletteDoc | null {
+  const q = new URLSearchParams(hash.replace(/^#/, ''))
+  const p = q.get('p')
+  if (!p) return null
+  const hexes = p.split('-').map((h) => `#${h.toLowerCase()}`)
+  if (!hexes.length || !hexes.every(isHex)) return null
+  const wide = (q.get('o') ?? '').split(';')
+  const names = (q.get('c') ?? '').split('~')
+  let recipe: Recipe | undefined
+  try { const r = JSON.parse(q.get('r') ?? 'null') as Recipe | null; if (r && typeof r.rule === 'string' && typeof r.seed === 'number' && typeof r.n === 'number') recipe = r } catch { recipe = undefined }
+  const colors = hexes.slice(0, 64).map((hex, i): PaletteColor => {
+    const w = wide[i]?.split(',').map((x) => (x === '' ? null : Number(x)))
+    const ok = w && w.length === 3 && typeof w[0] === 'number' && typeof w[1] === 'number' && Number.isFinite(w[0]) && Number.isFinite(w[1])
+    return {
+      hex: hex as Hex,
+      ...(names[i] ? { name: names[i]!.slice(0, 60) } : {}),
+      ...(ok ? { oklch: [w[0] as number, w[1] as number, typeof w[2] === 'number' && Number.isFinite(w[2]) ? w[2] : null] as const } : {}),
+    }
+  })
+  return { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: (q.get('n') ?? 'Shared palette').slice(0, 80), gamut: q.get('g') === 'p3' ? 'p3' : 'srgb', colors, ...(recipe ? { recipe } : {}) }
+}
+
+/** sRGB fallback for any OKLCH colour, for formats that only take hex. */
+export const hexOf = (s: Swatch): Hex => s.hex ?? toHex(fit(s.lch))

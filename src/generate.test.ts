@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest'
+import { GOLDEN_ANGLE, generate, makeSwatch, ruleNote, valuesOf, type Recipe } from './generate'
+import { inGamut } from './gamut'
+import { contrastRatio } from './contrast'
+import { simulate } from './cvd'
+import { deltaEOK } from './difference'
+import { parseHex, rgbToOklab } from './spaces'
+import type { Swatch } from './types'
+
+const RULES: Recipe[] = [
+  { rule: 'value-plan', seed: 255, n: 5 },
+  { rule: 'value-plan', seed: 9, n: 6, families: 2 },
+  { rule: 'sunflower', seed: 3, n: 8 },
+  { rule: 'harmony', seed: 4, n: 5, scheme: 'triad' },
+  { rule: 'data', seed: 5, n: 6, data: 'categorical' },
+  { rule: 'data', seed: 6, n: 7, data: 'sequential' },
+  { rule: 'data', seed: 7, n: 7, data: 'diverging' },
+  { rule: 'value-series', seed: 8, n: 9 },
+  { rule: 'accent', seed: 10, n: 5 },
+]
+const rgb = (s: Swatch) => parseHex(s.hex)!
+
+describe('every rule', () => {
+  for (const r of RULES) {
+    it(`${r.rule} ${r.data ?? r.scheme ?? ''}: same seed, same palette; in gamut; named once each`, () => {
+      const a = generate(r), b = generate(r)
+      expect(a.map((s) => s.hex)).toEqual(b.map((s) => s.hex))
+      expect(a.length).toBe(r.n)
+      for (const s of a) expect(inGamut(s.lch, 'srgb', 1e-5)).toBe(true)
+      expect(new Set(a.map((s) => s.name)).size).toBe(a.length)
+      expect(generate({ ...r, seed: r.seed + 1 }).map((s) => s.hex)).not.toEqual(a.map((s) => s.hex))
+      expect(ruleNote(r).sentence.length).toBeGreaterThan(20)
+    })
+  }
+  it('Display P3 palettes may go past sRGB, and keep an sRGB hex', () => {
+    const p3 = generate({ rule: 'sunflower', seed: 3, n: 8, strength: 1 }, 'p3')
+    expect(p3.some((s) => !inGamut(s.lch, 'srgb'))).toBe(true)
+    for (const s of p3) { expect(inGamut(s.lch, 'p3', 1e-5)).toBe(true); expect(s.hex).toMatch(/^#[0-9a-f]{6}$/) }
+  })
+})
+
+describe('value plan', () => {
+  it('values step evenly from light to dark (L_r, the L*-like ruler)', () => {
+    const v = valuesOf(generate({ rule: 'value-plan', seed: 255, n: 5 }))
+    const gaps = v.slice(1).map((x, i) => (v[i] as number) - x)
+    for (const g of gaps) expect(g).toBeCloseTo(((95 - 22) / 4), 0)
+  })
+  it('stays apart for a deuteranope (value carries it)', () => {
+    const p = generate({ rule: 'value-plan', seed: 255, n: 5 })
+    let d = Infinity
+    for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++)
+      d = Math.min(d, deltaEOK(rgbToOklab(simulate(rgb(p[i]!), 'deutan')), rgbToOklab(simulate(rgb(p[j]!), 'deutan'))))
+    expect(d).toBeGreaterThan(0.1)
+  })
+  it('hue families: 2 families give hues in 2 groups', () => {
+    const p = generate({ rule: 'value-plan', seed: 11, n: 6, families: 2, hue: 40 })
+    const off = p.map((s) => ((s.lch.h - 40 + 540) % 360) - 180)
+    for (const o of off) expect(Math.min(Math.abs(o), Math.abs(o - GOLDEN_ANGLE))).toBeLessThan(14)
+  })
+})
+
+describe('sunflower', () => {
+  it('hues turn by the golden angle', () => {
+    const p = generate({ rule: 'sunflower', seed: 3, n: 6, hue: 20, strength: 0.5 })
+    p.forEach((s, i) => expect(Math.abs(((s.lch.h - (20 + i * GOLDEN_ANGLE)) % 360 + 540) % 360 - 180)).toBeLessThan(0.5))
+  })
+})
+
+describe('chart colours', () => {
+  it('6 categorical colours a deuteranope and a protanope can tell apart (ΔEOK ≥ 0.08)', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const p = generate({ rule: 'data', data: 'categorical', seed, n: 6 })
+      for (const v of ['normal', 'deutan', 'protan'] as const) {
+        let d = Infinity
+        for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++)
+          d = Math.min(d, deltaEOK(rgbToOklab(simulate(rgb(p[i]!), v)), rgbToOklab(simulate(rgb(p[j]!), v))))
+        expect(d).toBeGreaterThan(0.08)
+      }
+    }
+  })
+  it('sequential lightness falls steadily', () => {
+    const v = valuesOf(generate({ rule: 'data', data: 'sequential', seed: 6, n: 7 }))
+    for (let i = 1; i < v.length; i++) expect(v[i]).toBeLessThan(v[i - 1] as number)
+  })
+  it('diverging is lightest and calmest in the middle', () => {
+    const p = generate({ rule: 'data', data: 'diverging', seed: 7, n: 7 })
+    expect(p[3]!.lch.l).toBeGreaterThan(p[0]!.lch.l)
+    expect(p[3]!.lch.c).toBeLessThan(0.02)
+  })
+})
+
+describe('painter and designer sets', () => {
+  it('value series: even values, warm light and cool shadow', () => {
+    const p = generate({ rule: 'value-series', seed: 1, n: 9, hue: 150 })
+    expect(p[0]!.role).toBe('Value 95')
+    const d0 = ((p[0]!.lch.h - 150 + 540) % 360) - 180, d8 = ((p[8]!.lch.h - 150 + 540) % 360) - 180
+    expect(d0).toBeLessThan(0) // toward orange (70°)
+    expect(d8).toBeGreaterThan(0) // toward blue (265°)
+  })
+  it('accent set: text passes AAA on the background; the accent is the loudest colour', () => {
+    const p = generate({ rule: 'accent', seed: 10, n: 5 })
+    expect(p.map((s) => s.role)).toEqual(['Background', 'Surface', 'Main', 'Accent', 'Text'])
+    expect(contrastRatio(rgb(p[4]!), rgb(p[0]!))).toBeGreaterThan(7)
+    expect(Math.max(...p.map((s) => s.lch.c))).toBe(p[3]!.lch.c)
+  })
+})
+
+describe('locks', () => {
+  it('locked colours stay, with their names; the rest change with the seed', () => {
+    const a = generate({ rule: 'value-plan', seed: 1, n: 5 })
+    const locked = [null, a[1], null, null, a[4]]
+    const b = generate({ rule: 'value-plan', seed: 2, n: 5 }, 'srgb', locked)
+    expect(b[1]).toEqual(a[1])
+    expect(b[4]).toEqual(a[4])
+    expect(b[0]!.hex).not.toBe(a[0]!.hex)
+    expect(new Set(b.map((s) => s.name)).size).toBe(5)
+  })
+  it('makeSwatch fits a colour past the wall back inside', () => {
+    const s = makeSwatch({ l: 0.5, c: 0.4, h: 264 })
+    expect(s.hex).toBe('#033fff')
+  })
+})

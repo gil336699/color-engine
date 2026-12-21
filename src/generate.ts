@@ -1,0 +1,233 @@
+// Palette generators. Every rule plans lightness first (value structure carries an image), then hue, then chroma as a
+// share of what the gamut can hold at that lightness and hue, so nothing needs clipping. A recipe (rule + seed + a few
+// numbers) always gives the same palette, in every app.
+import { simulate } from './cvd'
+import { deltaEOK } from './difference'
+import { cMax, cusp, fit } from './gamut'
+import { namesFor } from './names'
+import { mulberry32 } from './random'
+import { rgbToOklab, rgbToOklch, toHex, toe, toeInv } from './spaces'
+import type { Gamut, Oklab, Oklch, Swatch } from './types'
+
+/** 360° / φ²: the turn between sunflower seeds (Vogel 1979). Spreads hues evenly with no clumps. */
+export const GOLDEN_ANGLE = 360 / ((1 + Math.sqrt(5)) / 2) ** 2
+
+export type Rule = 'value-plan' | 'sunflower' | 'harmony' | 'data' | 'value-series' | 'accent'
+export type HarmonyScheme = 'analogous' | 'complementary' | 'split' | 'triad' | 'square'
+export type DataKind = 'categorical' | 'sequential' | 'diverging'
+
+export interface Recipe {
+  readonly rule: Rule
+  /** Any 32-bit integer. The same seed always gives the same palette. */
+  readonly seed: number
+  /** How many colours (the accent set always has 5 roles). */
+  readonly n: number
+  /** Base hue in OKLCH degrees; when missing, the seed picks it. */
+  readonly hue?: number
+  /** Value plan: how many hue families; missing means every colour gets its own hue. */
+  readonly families?: number
+  readonly scheme?: HarmonyScheme
+  readonly data?: DataKind
+  /** Value (L_r × 100, about CIELAB L*) of the lightest and the darkest colour. */
+  readonly light?: number
+  readonly dark?: number
+  /** Share of the most chroma each colour can hold, 0 to 1. */
+  readonly strength?: number
+}
+
+export const RULE_NAMES: Record<Rule, string> = {
+  'value-plan': 'Value plan', sunflower: 'Sunflower', harmony: 'Harmony', data: 'Data', 'value-series': 'Value series', accent: 'Accent set',
+}
+
+const norm = (h: number) => ((h % 360) + 360) % 360
+/** Calmer near white and black, as paint and ink are (OKLab L). */
+const calm = (l: number) => Math.max(0.25, 1 - ((l - 0.62) / 0.4) ** 2)
+/** A colour at a value (0 to 100), a hue and a share of the wall's chroma. */
+const at = (value: number, h: number, share: number, gamut: Gamut): Oklch => {
+  const l = toeInv(Math.min(1, Math.max(0, value / 100)))
+  const hh = norm(h)
+  return { l, c: cMax(l, hh, gamut) * Math.min(1, Math.max(0, share)), h: hh }
+}
+const steps = (n: number, from: number, to: number) => Array.from({ length: n }, (_, i) => from + (to - from) * (n === 1 ? 0.5 : i / (n - 1)))
+
+/** Fit a colour into the gamut and make a swatch of it (named later, with the whole palette). */
+export function makeSwatch(p: Oklch, gamut: Gamut = 'srgb', name = '', role?: string): Swatch {
+  const rgb = fit(p, gamut)
+  const lch = rgbToOklch(rgb, gamut)
+  const hex = toHex(gamut === 'srgb' ? rgb : fit(lch, 'srgb'))
+  return role === undefined ? { lch, hex, name } : { lch, hex, name, role }
+}
+
+type Plan = { lch: Oklch; role?: string }[]
+
+function valuePlan(r: Recipe, base: number, rand: () => number, gamut: Gamut): Plan {
+  const n = r.n, k = Math.max(1, Math.min(n, Math.round(r.families ?? n)))
+  const share = r.strength ?? 0.6
+  return steps(n, r.light ?? 95, r.dark ?? 22).map((v, i) => {
+    const family = k === n ? i : i % k
+    const jitter = k === n ? 0 : (rand() - 0.5) * 24
+    const lch = at(v, base + family * GOLDEN_ANGLE + jitter, share, gamut)
+    return { lch: { ...lch, c: lch.c * calm(lch.l) } }
+  })
+}
+
+function sunflower(r: Recipe, base: number, gamut: Gamut): Plan {
+  const top = r.light ?? 88, bottom = r.dark ?? 40, share = r.strength ?? 0.75
+  return Array.from({ length: r.n }, (_, i) => {
+    const radius = Math.sqrt((i + 0.5) / r.n) // even area per seed, as in a sunflower head
+    return { lch: at(top + (bottom - top) * radius, base + i * GOLDEN_ANGLE, share, gamut) }
+  })
+}
+
+export const SCHEME_OFFSETS: Record<HarmonyScheme, readonly number[]> = {
+  analogous: [0, 30, -30, 60, -60], complementary: [0, 180], split: [0, 150, 210], triad: [0, 120, 240], square: [0, 90, 180, 270],
+}
+
+function harmony(r: Recipe, base: number, rand: () => number, gamut: Gamut): Plan {
+  const offs = SCHEME_OFFSETS[r.scheme ?? 'analogous']
+  const k = offs.length, start = Math.floor(rand() * k), share = r.strength ?? 0.65
+  return steps(r.n, r.light ?? 92, r.dark ?? 25).map((v, i) => {
+    const lap = Math.floor(i / k)
+    const lch = at(v, base + (offs[(i + start) % k] ?? 0) + (lap % 2 ? -1 : 1) * 8 * Math.ceil(lap / 2), share, gamut)
+    return { lch: { ...lch, c: lch.c * calm(lch.l) } }
+  })
+}
+
+/** Viewer-independent distance for picking chart colours: the smallest of normal, deutan and protan ΔEOK. */
+function triple(p: Oklch, gamut: Gamut): [Oklab, Oklab, Oklab] {
+  const rgb = fit(gamut === 'srgb' ? p : rgbToOklch(fit(p, gamut), gamut), 'srgb')
+  return [rgbToOklab(rgb), rgbToOklab(simulate(rgb, 'deutan')), rgbToOklab(simulate(rgb, 'protan'))]
+}
+const tripleDistance = (a: [Oklab, Oklab, Oklab], b: [Oklab, Oklab, Oklab]) => Math.min(deltaEOK(a[0], b[0]), deltaEOK(a[1], b[1]), deltaEOK(a[2], b[2]))
+
+/**
+ * Categorical chart colours: farthest-point picking from a grid of hues and four values (L* 42 to 80, as Colorgorical
+ * keeps colours visible on black and white), each new colour as far as possible from the picked ones for normal,
+ * deutan and protan viewers at once. Dark yellows (olive) are discounted, as in Colorgorical.
+ */
+function categorical(r: Recipe, rand: () => number, gamut: Gamut): Plan {
+  const pool: { lch: Oklch; t: [Oklab, Oklab, Oklab]; tau: number }[] = []
+  const share = r.strength ?? 0.85
+  for (const v of [42, 55, 68, 80]) for (let h = 0; h < 360; h += 5) {
+    const lch = at(v, h, share, gamut)
+    const c = Math.min(lch.c, 0.24)
+    const tau = h > 70 && h < 138 && v < 60 ? 0.75 : 1
+    pool.push({ lch: { ...lch, c }, t: triple({ ...lch, c }, gamut), tau })
+  }
+  const first = pool[Math.floor(rand() * pool.length)]
+  if (!first) return []
+  const picked = [first]
+  while (picked.length < r.n) {
+    let best = pool[0], score = -1
+    for (const q of pool) {
+      if (picked.includes(q)) continue
+      let d = Infinity
+      for (const p of picked) d = Math.min(d, tripleDistance(p.t, q.t))
+      if (d * q.tau > score) { score = d * q.tau; best = q }
+    }
+    if (!best) break
+    picked.push(best)
+  }
+  return picked.map((p) => ({ lch: p.lch }))
+}
+
+function sequential(r: Recipe, base: number, rand: () => number, gamut: Gamut): Plan {
+  const turn = (rand() - 0.5) * 80 // a gentle hue turn along the ramp, as viridis-like maps use; lightness carries order
+  const share = r.strength ?? 0.8
+  return steps(r.n, r.light ?? 95, r.dark ?? 25).map((v, i) => {
+    const t = r.n === 1 ? 0.5 : i / (r.n - 1)
+    const lch = at(v, base + turn * t, share, gamut)
+    return { lch: { ...lch, c: lch.c * calm(lch.l) } }
+  })
+}
+
+function diverging(r: Recipe, base: number, rand: () => number, gamut: Gamut): Plan {
+  const other = base + 180 + (rand() - 0.5) * 40
+  const share = r.strength ?? 0.8, mid = r.light ?? 95, end = r.dark ?? 35
+  return Array.from({ length: r.n }, (_, i) => {
+    const t = r.n === 1 ? 0.5 : i / (r.n - 1)
+    const d = Math.abs(t - 0.5) * 2 // 0 in the middle, 1 at both ends
+    const lch = at(mid + (end - mid) * d, t < 0.5 ? base : other, share, gamut)
+    return { lch: { ...lch, c: lch.c * Math.min(1, d * 1.6) * calm(lch.l) } }
+  })
+}
+
+/** Painters: one hue in even value steps, light to dark. Lights lean warm and shadows cool by a few degrees. */
+function valueSeries(r: Recipe, base: number, gamut: Gamut): Plan {
+  const warm = 70, cool = 265, shift = 8, share = r.strength ?? 0.7
+  const toward = (from: number, to: number, amount: number) => {
+    const d = ((to - from + 540) % 360) - 180
+    return from + Math.sign(d) * Math.min(Math.abs(d), amount)
+  }
+  return steps(r.n, r.light ?? 95, r.dark ?? 18).map((v, i) => {
+    const t = r.n === 1 ? 0.5 : i / (r.n - 1)
+    const h = t < 0.5 ? toward(base, warm, shift * (1 - 2 * t)) : toward(base, cool, shift * (2 * t - 1))
+    return { lch: at(v, h, share, gamut), role: `Value ${Math.round(v)}` }
+  })
+}
+
+/** Designers: tinted neutrals, a main colour and one loud accent opposite in hue; text passes WCAG AAA on the background. */
+function accentSet(base: number, gamut: Gamut): Plan {
+  const accentHue = norm(base + 180)
+  const k = cusp(accentHue, gamut)
+  const accentL = Math.min(0.78, Math.max(0.6, k.l))
+  return [
+    { lch: { l: 0.975, c: 0.008, h: norm(base) }, role: 'Background' },
+    { lch: { l: 0.92, c: 0.018, h: norm(base) }, role: 'Surface' },
+    { lch: { ...at(48, base, 0.8, gamut) }, role: 'Main' },
+    { lch: { l: accentL, c: cMax(accentL, accentHue, gamut) * 0.95, h: accentHue }, role: 'Accent' },
+    { lch: { l: 0.24, c: 0.02, h: norm(base) }, role: 'Text' },
+  ]
+}
+
+/**
+ * Make a palette from a recipe. Colours at locked positions stay as they are; the rest come from the recipe, and every
+ * colour gets a plain name (locked colours keep theirs).
+ */
+export function generate(r: Recipe, gamut: Gamut = 'srgb', locked: readonly (Swatch | null | undefined)[] = []): Swatch[] {
+  const rand = mulberry32(r.seed)
+  const drawn = rand() * 360
+  const base = r.hue ?? drawn
+  const n = Math.max(1, Math.min(32, Math.round(r.n)))
+  const rr = { ...r, n }
+  let plan: Plan
+  switch (r.rule) {
+    case 'value-plan': plan = valuePlan(rr, base, rand, gamut); break
+    case 'sunflower': plan = sunflower(rr, base, gamut); break
+    case 'harmony': plan = harmony(rr, base, rand, gamut); break
+    case 'data':
+      plan = r.data === 'sequential' ? sequential(rr, base, rand, gamut) : r.data === 'diverging' ? diverging(rr, base, rand, gamut) : categorical(rr, rand, gamut)
+      break
+    case 'value-series': plan = valueSeries(rr, base, gamut); break
+    case 'accent': plan = accentSet(base, gamut); break
+  }
+  const made = plan.map((p, i) => locked[i] ?? makeSwatch(p.lch, gamut, '', p.role))
+  return renamed(made, locked)
+}
+
+/** Give every unlocked swatch a plain name, each used once in the palette. */
+export function renamed(list: readonly Swatch[], locked: readonly (Swatch | null | undefined)[] = []): Swatch[] {
+  const keep = list.map((s, i) => (locked[i] ? s.name : ''))
+  const free = list.map((s, i) => ({ s, i })).filter(({ i }) => !keep[i])
+  const names = namesFor(free.map(({ s }) => s.lch), keep.filter(Boolean))
+  const out = [...list]
+  free.forEach(({ s, i }, j) => { out[i] = { ...s, name: names[j] ?? s.name } })
+  return out
+}
+
+/** One honest line about the rule itself, with its evidence grade, for the "why" panel. */
+export function ruleNote(r: Recipe): { sentence: string; grade: 'A' | 'B' | 'C' | 'maths' | 'tradition' } {
+  switch (r.rule) {
+    case 'value-plan': return { sentence: 'Values step evenly from light to dark, planned before hue, as painters plan. Hues turn by the golden angle so colours next in value differ in hue.', grade: 'A' }
+    case 'sunflower': return { sentence: 'Spread with the golden angle, the rule sunflowers use to pack seeds without gaps. It spaces colours evenly; it does not make them prettier by itself.', grade: 'maths' }
+    case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. Studies support similar hues (analogous); they do not find complementary, split or triadic sets more harmonious. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
+    case 'data': return r.data === 'categorical' || r.data === undefined
+      ? { sentence: 'Each colour is picked to be as far as possible from the others for normal and red–green colour-blind viewers at once, as Colorgorical and Paul Tol do.', grade: 'A' }
+      : { sentence: 'Lightness changes steadily, so order reads even in grayscale, as ColorBrewer and viridis do.', grade: 'A' }
+    case 'value-series': return { sentence: 'Warm light, cool shadow: lights lean toward orange and shadows toward blue. It follows daylight (sun warm, sky blue) but flips under other light.', grade: 'B' }
+    case 'accent': return { sentence: 'Mostly calm neutrals with one loud accent opposite in hue: the accent draws the eye because it is the one different thing. The 60-30-10 split is a rule of thumb with no study behind it.', grade: 'tradition' }
+  }
+}
+
+/** Values (L_r × 100) of a palette, for value strips and the squint view. */
+export const valuesOf = (list: readonly Swatch[]): number[] => list.map((s) => toe(s.lch.l) * 100)

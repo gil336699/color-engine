@@ -1,0 +1,149 @@
+// Why a palette works, or does not: each check returns a number, a verdict, a plain sentence, its source and its
+// evidence grade. Wording follows the research rules: "in lab studies", the population named, never "proven".
+import { contrastRatio, luminance } from './contrast'
+import { simulate, type Vision } from './cvd'
+import { deltaEOK } from './difference'
+import { fit } from './gamut'
+import { parseHex, rgbToOklab, toe } from './spaces'
+import type { Oklab, Rgb, Swatch } from './types'
+
+export type Grade = 'A' | 'B' | 'C' | 'standard' | 'maths' | 'tradition'
+export type Verdict = 'good' | 'fair' | 'weak' | 'info'
+export type ReasonId = 'value-range' | 'value-steps' | 'distinct' | 'red-green' | 'tritan' | 'contrast' | 'hue-families'
+export type Use = 'any' | 'paint' | 'design' | 'data'
+
+export interface Reason {
+  readonly id: ReasonId
+  readonly label: string
+  readonly value: number
+  /** The value as shown, e.g. "11.8 : 1". */
+  readonly text: string
+  readonly verdict: Verdict
+  readonly sentence: string
+  readonly grade: Grade
+  readonly source: string
+  readonly population?: string
+  /** The two colours the check is about, by index, when there are two. */
+  readonly pair?: readonly [number, number]
+}
+
+/** One just-noticeable difference in ΔEOK (CSS Color 4). */
+export const JND = 0.02
+
+const rgbOf = (s: Swatch): Rgb => parseHex(s.hex) ?? fit(s.lch)
+const steps = (d: number) => Math.round(d / JND)
+const fmt = (v: number, d = 2) => v.toFixed(d)
+
+/** The closest pair under one kind of vision. */
+function closest(list: readonly Swatch[], vision: Vision): { d: number; pair: [number, number] } {
+  const labs: Oklab[] = list.map((s) => rgbToOklab(simulate(rgbOf(s), vision)))
+  let d = Infinity
+  let pair: [number, number] = [0, 0]
+  for (let i = 0; i < labs.length; i++) for (let j = i + 1; j < labs.length; j++) {
+    const e = deltaEOK(labs[i] as Oklab, labs[j] as Oklab)
+    if (e < d) { d = e; pair = [i, j] }
+  }
+  return { d, pair }
+}
+
+/** Hue families: chromatic colours (C ≥ 0.03) whose hues sit within 30° chains of each other. Neutrals do not count. */
+export function hueFamilies(list: readonly Swatch[]): number {
+  const hues = list.filter((s) => s.lch.c >= 0.03 && Number.isFinite(s.lch.h)).map((s) => s.lch.h).sort((a, b) => a - b)
+  if (hues.length === 0) return 0
+  if (hues.length === 1) return 1
+  let gaps = 0
+  for (let i = 0; i < hues.length; i++) {
+    const a = hues[i] as number, b = i + 1 < hues.length ? (hues[i + 1] as number) : (hues[0] as number) + 360
+    if (b - a > 30) gaps++
+  }
+  return Math.max(1, gaps)
+}
+
+const verdict = (v: number, good: number, fair: number): Verdict => (v >= good ? 'good' : v >= fair ? 'fair' : 'weak')
+
+/** Check a palette. `use` changes which checks matter (for example, hue count is not a fault in chart colours). */
+export function scorePalette(list: readonly Swatch[], use: Use = 'any'): Reason[] {
+  const out: Reason[] = []
+  if (list.length === 0) return out
+  const name = (i: number) => list[i]?.name || `Colour ${i + 1}`
+  const values = list.map((s) => toe(s.lch.l) * 100)
+  const hi = Math.max(...values), lo = Math.min(...values)
+
+  out.push({
+    id: 'value-range', label: 'Value range', value: hi - lo, text: `${Math.round(hi)} → ${Math.round(lo)}`,
+    verdict: list.length < 2 ? 'info' : verdict(hi - lo, 50, 30),
+    sentence: hi - lo >= 30
+      ? `Values run from ${Math.round(hi)} to ${Math.round(lo)}. A wide light-to-dark range makes shapes read, and it was liked more in several studies.`
+      : `Values only run from ${Math.round(hi)} to ${Math.round(lo)}. Shapes will be hard to read; widen the range from light to dark.`,
+    grade: 'A', source: 'Livingstone 2002; Schloss & Palmer 2011; O\'Donovan et al. 2011',
+  })
+
+  if (list.length >= 2) {
+    const order = values.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v)
+    let gap = Infinity
+    let pair: [number, number] = [0, 0]
+    for (let k = 0; k + 1 < order.length; k++) {
+      const a = order[k], b = order[k + 1]
+      if (a && b && a.v - b.v < gap) { gap = a.v - b.v; pair = [a.i, b.i] }
+    }
+    out.push({
+      id: 'value-steps', label: 'Value steps', value: gap, text: `${Math.round(gap)} apart`, verdict: verdict(gap, 8, 4), pair,
+      sentence: gap >= 8
+        ? `Every colour has its own value: the closest two, ${name(pair[0])} and ${name(pair[1])}, are ${Math.round(gap)} apart, so they stay apart in grayscale.`
+        : `${name(pair[0])} and ${name(pair[1])} have almost the same value (${Math.round(gap)} apart). In grayscale, or with a squint, they merge.`,
+      grade: 'A', source: 'Value structure: Livingstone 2002; ColorBrewer',
+    })
+
+    const n = closest(list, 'normal')
+    out.push({
+      id: 'distinct', label: 'Closest pair', value: n.d, text: fmt(n.d), verdict: verdict(n.d, 0.08, 0.04), pair: n.pair,
+      sentence: `The closest pair, ${name(n.pair[0])} and ${name(n.pair[1])}, are ${fmt(n.d)} apart, about ${steps(n.d)} just-noticeable steps.${n.d < 0.04 ? ' Side by side they can be told apart, but not in small marks or far apart.' : ''}`,
+      grade: 'standard', source: 'ΔEOK, CSS Color 4 (one step ≈ 0.02)',
+    })
+
+    const d = closest(list, 'deutan'), p = closest(list, 'protan')
+    const rg = d.d <= p.d ? { ...d, who: 'deuteranope' } : { ...p, who: 'protanope' }
+    out.push({
+      id: 'red-green', label: 'Red–green colour blind', value: rg.d, text: fmt(rg.d), verdict: verdict(rg.d, 0.08, 0.04), pair: rg.pair,
+      sentence: rg.d >= 0.04
+        ? `As a ${rg.who} may see it, the closest pair, ${name(rg.pair[0])} and ${name(rg.pair[1])}, are still ${fmt(rg.d)} apart.`
+        : `A ${rg.who} may confuse ${name(rg.pair[0])} and ${name(rg.pair[1])} (only ${fmt(rg.d)} apart). Change one of them in value, not only in hue.`,
+      grade: 'A', source: 'Simulation: Viénot, Brettel & Mollon 1999; practice: Tol 2021, Crameri et al. 2020',
+      population: 'About 8 % of men of European ancestry and 4–6.5 % of men of Chinese and Japanese ancestry',
+    })
+
+    const t = closest(list, 'tritan')
+    out.push({
+      id: 'tritan', label: 'Blue–yellow colour blind', value: t.d, text: fmt(t.d), verdict: t.d >= 0.04 ? 'info' : 'fair', pair: t.pair,
+      sentence: `As a tritanope may see it, the closest pair, ${name(t.pair[0])} and ${name(t.pair[1])}, are ${fmt(t.d)} apart.`,
+      grade: 'A', source: 'Simulation: Brettel, Viénot & Mollon 1997', population: 'Rare: about 1 in 10,000 people or fewer',
+    })
+
+    const lum = list.map((s) => luminance(rgbOf(s)))
+    const li = lum.indexOf(Math.max(...lum)), di = lum.indexOf(Math.min(...lum))
+    const ratio = contrastRatio(rgbOf(list[li] as Swatch), rgbOf(list[di] as Swatch))
+    out.push({
+      id: 'contrast', label: 'Text contrast', value: ratio, text: `${fmt(ratio, 1)} : 1`, pair: [di, li],
+      verdict: use === 'paint' ? 'info' : verdict(ratio, 7, 4.5),
+      sentence: ratio >= 4.5
+        ? `${name(di)} text on ${name(li)} is ${fmt(ratio, 1)} : 1; body text needs 4.5 : 1${ratio >= 7 ? ', and 7 : 1 for the highest level' : ''}.`
+        : `Even the darkest and lightest, ${name(di)} on ${name(li)}, reach only ${fmt(ratio, 1)} : 1. Body text needs 4.5 : 1.`,
+      grade: 'standard', source: 'WCAG 2.2, success criteria 1.4.3 and 1.4.6',
+    })
+  }
+
+  const fam = hueFamilies(list)
+  if (list.length >= 3 && fam > 0) {
+    out.push({
+      id: 'hue-families', label: 'Hue families', value: fam, text: `${fam}`,
+      verdict: use === 'data' ? 'info' : fam <= 3 ? 'good' : fam === 4 ? 'fair' : 'weak',
+      sentence: use === 'data'
+        ? `${fam} hue families. In chart colours, many hues help tell categories apart.`
+        : fam <= 3
+          ? `${fam === 1 ? 'One hue family' : `${fam} hue families`}, plus any neutrals. In ratings of thousands of online palettes, 2 to 3 hues did best.`
+          : `${fam} hue families. In ratings of thousands of online palettes, 2 to 3 hues did best; try fewer.`,
+      grade: 'B', source: 'O\'Donovan, Agarwala & Hertzmann 2011', population: 'Adobe Kuler and COLOURlovers users; 1,000 MTurk raters',
+    })
+  }
+  return out
+}

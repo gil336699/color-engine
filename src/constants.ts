@@ -1,0 +1,72 @@
+// Every matrix and constant, copied from the CSS Color 4 sample code (Candidate Recommendation Draft, December 2026),
+// so the engine matches browsers. Rational matrices are kept as written in the spec.
+import type { Mat3, Vec3 } from './types'
+
+/** White points as XYZ with Y = 1, from the CSS chromaticities. */
+export const D65: Vec3 = [0.3127 / 0.329, 1, (1 - 0.3127 - 0.329) / 0.329]
+export const D50: Vec3 = [0.3457 / 0.3585, 1, (1 - 0.3457 - 0.3585) / 0.3585]
+
+export const LINEAR_SRGB_TO_XYZ: Mat3 = [
+  [506752 / 1228815, 87881 / 245763, 12673 / 70218],
+  [87098 / 409605, 175762 / 245763, 12673 / 175545],
+  [7918 / 409605, 87881 / 737289, 1001167 / 1053270],
+]
+export const XYZ_TO_LINEAR_SRGB: Mat3 = [
+  [12831 / 3959, -329 / 214, -1974 / 3959],
+  [-851781 / 878810, 1648619 / 878810, 36519 / 878810],
+  [705 / 12673, -2585 / 12673, 705 / 667],
+]
+export const LINEAR_P3_TO_XYZ: Mat3 = [
+  [608311 / 1250200, 189793 / 714400, 198249 / 1000160],
+  [35783 / 156275, 247089 / 357200, 198249 / 2500400],
+  [0, 32229 / 714400, 5220557 / 5000800],
+]
+export const XYZ_TO_LINEAR_P3: Mat3 = [
+  [446124 / 178915, -333277 / 357830, -72051 / 178915],
+  [-14852 / 17905, 63121 / 35810, 423 / 17905],
+  [11844 / 330415, -50337 / 660830, 316169 / 330415],
+]
+
+/** OKLab (Ottosson 2020), recomputed by CSS for a consistent D65 white. */
+export const XYZ_TO_LMS: Mat3 = [
+  [0.819022437996703, 0.3619062600528904, -0.1288737815209879],
+  [0.0329836539323885, 0.9292868615863434, 0.0361446663506424],
+  [0.0481771893596242, 0.2642395317527308, 0.6335478284694309],
+]
+export const LMS_TO_XYZ: Mat3 = [
+  [1.2268798758459243, -0.5578149944602171, 0.2813910456659647],
+  [-0.0405757452148008, 1.112286803280317, -0.0717110580655164],
+  [-0.0763729366746601, -0.4214933324022432, 1.5869240198367816],
+]
+export const LMS_TO_OKLAB: Mat3 = [
+  [0.210454268309314, 0.7936177747023054, -0.0040720430116193],
+  [1.9779985324311684, -2.42859224204858, 0.450593709617411],
+  [0.0259040424655478, 0.7827717124575296, -0.8086757549230774],
+]
+export const OKLAB_TO_LMS: Mat3 = [
+  [1, 0.3963377773761749, 0.2158037573099136],
+  [1, -0.1055613458156586, -0.0638541728258133],
+  [1, -0.0894841775298119, -1.2914855480194092],
+]
+
+/** Bradford chromatic adaptation between D65 and D50, as CSS uses for lab() and lch(). */
+export const D65_TO_D50: Mat3 = [
+  [1.0479297925449969, 0.022946870601609652, -0.05019226628920524],
+  [0.02962780877005599, 0.9904344267538799, -0.017073799063418826],
+  [-0.009243040646204504, 0.015055191490298152, 0.7518742814281371],
+]
+export const D50_TO_D65: Mat3 = [
+  [0.955473421488075, -0.02309845494876471, 0.06325924320057072],
+  [-0.0283697093338637, 1.0099953980813041, 0.021041441191917323],
+  [0.012314014864481998, -0.020507649298898964, 1.330365926242124],
+]
+
+/** CIELAB, exact CIE rationals (not the old 0.008856 and 903.3). */
+export const LAB_EPSILON = 216 / 24389
+export const LAB_KAPPA = 24389 / 27
+
+/** CSS treats OKLCH hue as missing (powerless) at or below this chroma. */
+export const OKLCH_POWERLESS = 0.000004
+
+/** One just noticeable difference in OKLab (CSS Color 4 gamut mapping). */
+export const JND_OK = 0.02
