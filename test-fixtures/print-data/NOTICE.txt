@@ -1,0 +1,7 @@
+FOGRA39.txt, FOGRA51.txt and FOGRA52.txt are characterization data by Fogra (www.fogra.org), distributed unmodified,
+as downloaded from fogra.org. They are not covered by this repository's MIT licence.
+
+Fogra's terms of use: "Free use and redistribution of the Fogra characterisation data is permitted, including
+redistribution as part of commercial and non-commercial software, provided that the data are distributed unmodified
+and Fogra is identified as the source. The designation FOGRAxx may be used solely to identify the respective reference
+data. Such use does not imply certification, approval or endorsement by Fogra."
