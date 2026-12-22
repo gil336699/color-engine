@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { generate } from './generate'
-import { oklchCss, oneLine, slugs, toAco, toAse, toCss, toDtcg, toGpl, toScss, toSvgCard, toTailwind3, toTailwind4, type ExportPalette } from './formats'
+import { generate, makeSwatch } from './generate'
+import { crc32, oklchCss, oneLine, PROCREATE_MAX, rgbToHsb, slugs, toAco, toAse, toCss, toDtcg, toGpl, toProcreate, toScss, toSvgCard, toTailwind3, toTailwind4, type ExportPalette } from './formats'
 import { parsePalette } from './palette-file'
+
+import { parseHex, rgbToOklch } from './spaces'
 
 const p: ExportPalette = { name: 'Dusk', gamut: 'srgb', colors: generate({ rule: 'value-plan', seed: 255, n: 5 }) }
 const u16 = (b: Uint8Array, o: number) => (b[o]! << 8) | b[o + 1]!
@@ -81,5 +83,61 @@ describe('names are safe in text files', () => {
   })
   it('accented names keep their letters in ids', () => {
     expect(slugs([{ ...p.colors[0]!, name: "Café crème" }])[0]).toBe('cafe-creme')
+  })
+})
+
+describe('Procreate swatches', () => {
+  const readZip = (z: Uint8Array) => {
+    const dv = new DataView(z.buffer, z.byteOffset, z.byteLength)
+    const end = z.length - 22
+    expect(dv.getUint32(end, true)).toBe(0x06054b50)
+    const count = dv.getUint16(end + 10, true), cdAt = dv.getUint32(end + 16, true)
+    const out: { name: string; data: Uint8Array; crc: number }[] = []
+    let o = cdAt
+    for (let i = 0; i < count; i++) {
+      expect(dv.getUint32(o, true)).toBe(0x02014b50)
+      const crc = dv.getUint32(o + 16, true), size = dv.getUint32(o + 24, true), nl = dv.getUint16(o + 28, true), at = dv.getUint32(o + 42, true)
+      const name = new TextDecoder().decode(z.subarray(o + 46, o + 46 + nl))
+      expect(dv.getUint32(at, true)).toBe(0x04034b50)
+      expect(dv.getUint16(at + 8, true)).toBe(0)
+      const ln = dv.getUint16(at + 26, true), lx = dv.getUint16(at + 28, true)
+      out.push({ name, data: z.subarray(at + 30 + ln + lx, at + 30 + ln + lx + size), crc })
+      o += 46 + nl
+    }
+    return out
+  }
+  it('crc32 gives the standard check value', () => {
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926)
+    expect(crc32(new Uint8Array())).toBe(0)
+  })
+  it('writes a ZIP holding Swatches.json with the palette as hue, saturation and brightness', () => {
+    const colors = ['#ff0000', '#00ff00', '#0000ff', '#808080', '#ffffff'].map((h) => makeSwatch(rgbToOklch(parseHex(h)!), 'srgb'))
+    const files = readZip(toProcreate({ name: 'Dusk', colors, gamut: 'srgb' }))
+    expect(files.map((f) => f.name)).toEqual(['Swatches.json'])
+    expect(crc32(files[0]!.data)).toBe(files[0]!.crc)
+    const json = JSON.parse(new TextDecoder().decode(files[0]!.data))
+    expect(json).toHaveLength(1)
+    expect(json[0].name).toBe('Dusk')
+    const sw = json[0].swatches as { hue: number; saturation: number; brightness: number; alpha: number; colorSpace: number }[]
+    expect(sw).toHaveLength(5)
+    expect(sw[0]).toEqual({ hue: 0, saturation: 1, brightness: 1, alpha: 1, colorSpace: 0 })
+    expect(sw[1]!.hue).toBeCloseTo(1 / 3, 5)
+    expect(sw[2]!.hue).toBeCloseTo(2 / 3, 5)
+    expect(sw[3]!.saturation).toBe(0)
+    expect(sw[3]!.brightness).toBeCloseTo(128 / 255, 5)
+    expect(sw[4]).toMatchObject({ saturation: 0, brightness: 1 })
+  })
+  it('keeps at most 30 swatches', () => {
+    const colors = Array.from({ length: 34 }, (_, i) => makeSwatch({ l: 0.3 + i * 0.015, c: 0.05, h: i * 10 }, 'srgb'))
+    const json = JSON.parse(new TextDecoder().decode(readZip(toProcreate({ name: '', colors, gamut: 'srgb' }))[0]!.data))
+    expect(json[0].swatches).toHaveLength(PROCREATE_MAX)
+    expect(json[0].name).toBe('Color Studio')
+  })
+  it('rgbToHsb covers every hue sector', () => {
+    expect(rgbToHsb([1, 1, 0])[0]).toBeCloseTo(1 / 6, 9)
+    expect(rgbToHsb([0, 1, 1])[0]).toBeCloseTo(3 / 6, 9)
+    expect(rgbToHsb([1, 0, 1])[0]).toBeCloseTo(5 / 6, 9)
+    expect(rgbToHsb([1, 0, 0.5])[0]).toBeCloseTo(11 / 12, 9)
+    expect(rgbToHsb([0, 0, 0])).toEqual([0, 0, 0])
   })
 })

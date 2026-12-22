@@ -1,6 +1,6 @@
 {
   "name": "color-engine",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Colour science for palette tools: OKLab and OKLCH, gamut walls and mapping, colour difference, colour-blind simulation, contrast, print CMYK, and palette generators that explain themselves. Plain TypeScript, no dependencies.",
   "license": "MIT",
   "type": "module",

@@ -17,7 +17,7 @@ The colour maths shared by [Color Studio](https://gil336699.github.io/color-stud
 - **Predicted harmony** of every pair and the palette mean: Ou et al. (2018) universal model and Ou & Luo (2006), in CIELAB with the D65 white. The tests match values computed from the papers' formulas and colours to 0.0005. `harmonyTestNote` says when a palette is bigger than the sets a model was tested on.
 - **Colour feeling**: warm–cool, heavy–light and active–passive (Ou et al. 2018, Eqs. 1–3), per colour and for the palette.
 - **Scores with reasons**: every check returns a sentence, its source and its evidence grade.
-- **Files**: a versioned palette file (it keeps shares and mood paths; 0.1 files still open), paste-anything parsing, share links, and exports (CSS, SCSS, Tailwind 3 and 4, DTCG tokens, GIMP, ASE, ACO, SVG swatch card).
+- **Files**: a versioned palette file (it keeps shares and mood paths; 0.1 files still open), paste-anything parsing, share links, and exports (CSS, SCSS, Tailwind 3 and 4, DTCG tokens, GIMP, ASE, ACO, Procreate swatches, SVG swatch card).
 
 ## Use it in an app
 

@@ -143,6 +143,59 @@ export function toAco(p: ExportPalette): Uint8Array {
   return b.bytes()
 }
 
+/** sRGB 0 to 1 → hue, saturation, brightness, each 0 to 1 (Procreate's swatch form). */
+export function rgbToHsb([r, g, b]: readonly [number, number, number]): [number, number, number] {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn
+  let h = 0
+  if (d > 0) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [h / 6, mx > 0 ? d / mx : 0, mx]
+}
+
+/** The most swatches one Procreate palette holds. */
+export const PROCREATE_MAX = 30
+
+/**
+ * Procreate swatches (.swatches): a ZIP holding Swatches.json, one palette of up to 30 colours as hue, saturation
+ * and brightness in sRGB. Extra colours are dropped (the caller says so).
+ */
+export function toProcreate(p: ExportPalette): Uint8Array {
+  const swatches = p.colors.slice(0, PROCREATE_MAX).map((s) => {
+    const [h, sat, v] = rgbToHsb(parseHex(s.hex) ?? [0, 0, 0])
+    const r = (x: number) => Math.round(x * 1e6) / 1e6
+    return { hue: r(h), saturation: r(sat), brightness: r(v), alpha: 1, colorSpace: 0 }
+  })
+  const json = JSON.stringify([{ name: p.name || 'Color Studio', swatches }])
+  return zipStored([{ name: 'Swatches.json', data: new TextEncoder().encode(json) }])
+}
+
+const CRC = (() => {
+  const t = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0 }
+  return t
+})()
+/** CRC-32 (the ZIP and PNG one): crc32("123456789") is 0xCBF43926. */
+export function crc32(data: Uint8Array): number {
+  let c = 0xffffffff
+  for (const b of data) c = CRC[(c ^ b) & 255]! ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+
+/** A ZIP archive with every file stored uncompressed (method 0), which every unzipper reads. Little-endian. */
+export function zipStored(files: readonly { name: string; data: Uint8Array }[]): Uint8Array {
+  const le = (n: number, bytes: number) => Array.from({ length: bytes }, (_, i) => (n >>> (8 * i)) & 255)
+  const local: number[] = [], central: number[] = []
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name)
+    const crc = crc32(f.data), size = f.data.length, at = local.length
+    // Version 2.0, no flags, stored, time and date 0 (1980-01-01), sizes, name length, no extra field.
+    const common = [...le(20, 2), ...le(0, 2), ...le(0, 2), ...le(0, 2), ...le(0x21, 2), ...le(crc, 4), ...le(size, 4), ...le(size, 4), ...le(name.length, 2)]
+    local.push(...le(0x04034b50, 4), ...common, ...le(0, 2), ...name, ...f.data)
+    central.push(...le(0x02014b50, 4), ...le(20, 2), ...common, ...le(0, 2), ...le(0, 2), ...le(0, 2), ...le(0, 2), ...le(0, 4), ...le(at, 4), ...name)
+  }
+  const end = [...le(0x06054b50, 4), ...le(0, 2), ...le(0, 2), ...le(files.length, 2), ...le(files.length, 2), ...le(central.length, 4), ...le(local.length, 4), ...le(0, 2)]
+  return Uint8Array.from([...local, ...central, ...end])
+}
+
 function concat(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, x) => n + x.length, 0))
   let o = 0

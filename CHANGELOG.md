@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 2026-12-22
+
+- Procreate swatches: `toProcreate` writes a `.swatches` file (a ZIP holding `Swatches.json`) with up to 30 colours as hue, saturation and brightness in sRGB. Procreate keeps colours, not names.
+- `zipStored` writes a ZIP with every file stored uncompressed, and `crc32` is the ZIP and PNG checksum; both have no dependencies.
+- `rgbToHsb` converts sRGB to hue, saturation and brightness, each 0 to 1.
+
 ## 0.2.0 2026-12-21
 
 - Mood flow: `colourForFeeling` finds the colour that reads as a feeling on Ou et al.'s (2018) three scales, and `moodFlow` makes a palette that follows a path of feelings. A colour past the gamut is pulled in at the same hue and value and flagged.
