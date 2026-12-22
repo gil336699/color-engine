@@ -14,6 +14,8 @@ const TRITAN_2: Mat3 = [[0.93678, 0.18979, -0.12657], [0.06154, 0.81526, 0.1232]
 const TRITAN_N: Vec3 = [0.03901, -0.02788, -0.01113]
 
 export const CVD_MATRICES = { VIENOT_PROTAN, VIENOT_DEUTAN, TRITAN_1, TRITAN_2 } as const
+/** The plane that picks which of the two tritan matrices applies (Brettel et al. 1997), for GPU copies of `simulate`. */
+export const CVD_TRITAN_PLANE = TRITAN_N
 
 const clip = (v: number) => Math.min(1, Math.max(0, v))
 

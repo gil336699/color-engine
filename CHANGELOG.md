@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.2.0 2026-12-21
+
+- Mood flow: `colourForFeeling` finds the colour that reads as a feeling on Ou et al.'s (2018) three scales, and `moodFlow` makes a palette that follows a path of feelings. A colour past the gamut is pulled in at the same hue and value and flagged.
+- Chord rule: a chord as colours, with note names from the hue.
+- Composition: share presets, whole-number shares and border moves, kept in palette files and share links.
+- Names: dark greens keep their hue (Deep forest, Black olive, Bottle green) instead of all becoming Umber.
+- Colour-vision matrices exported for shaders, including the tritan plane.
+- Mood flow chooses the whole path at once (Viterbi), so every feeling on a path is reached whatever the base hue; the old step-by-step choice left half the hues ending passive.
+- CMYK: dark colours get black ink (two starting points per black level), and `fit` always returns a colour that `separate` prints.
+- Composition: the golden split keeps every share at 2 % or more; the light-balance preset is now called "Balanced by lightness".
+- Wording: the closest-pair sentence gives the just-noticeable step (about 0.02); the blue-shift, chord, sunflower and accent notes were corrected after a colour scientist's review; a feeling with no lean reads "neutral".
+
+## 0.1.0 2026-12-21
+
+The first release, with Color Studio 0.1.0.

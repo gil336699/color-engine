@@ -4,6 +4,7 @@
 import { simulate } from './cvd'
 import { deltaEOK } from './difference'
 import { cMax, cusp, fit } from './gamut'
+import { DEFAULT_PATH, moodFlow, type Station } from './mood'
 import { namesFor } from './names'
 import { mulberry32 } from './random'
 import { isBlueHue, rgbToOklab, rgbToOklch, toHex, toeInv, valueOf } from './spaces'
@@ -12,9 +13,37 @@ import type { Gamut, Oklab, Oklch, Swatch } from './types'
 /** 360° / φ²: the turn between sunflower seeds (Vogel 1979). Spreads hues evenly with no clumps. */
 export const GOLDEN_ANGLE = 360 / ((1 + Math.sqrt(5)) / 2) ** 2
 
-export type Rule = 'value-plan' | 'sunflower' | 'harmony' | 'data' | 'value-series' | 'accent'
+export type Rule = 'value-plan' | 'sunflower' | 'harmony' | 'data' | 'value-series' | 'accent' | 'chord' | 'mood'
 export type HarmonyScheme = 'analogous' | 'complementary' | 'split' | 'triad' | 'square'
 export type DataKind = 'categorical' | 'sequential' | 'diverging'
+export type ChordType = 'power' | 'major' | 'minor' | 'sus2' | 'sus4' | 'dim' | 'aug' | 'maj7' | 'min7' | 'dom7'
+/** How the 12 notes go round the hue wheel: the circle of fifths (Scriabin's order; related notes are neighbours) or one semitone per 30°. */
+export type NoteCircle = 'fifths' | 'chromatic'
+
+/** Chords as semitones above the root. */
+export const CHORDS: Record<ChordType, { readonly name: string; readonly steps: readonly number[] }> = {
+  power: { name: 'Fifth (power chord)', steps: [0, 7] },
+  major: { name: 'Major', steps: [0, 4, 7] },
+  minor: { name: 'Minor', steps: [0, 3, 7] },
+  sus2: { name: 'Suspended 2nd', steps: [0, 2, 7] },
+  sus4: { name: 'Suspended 4th', steps: [0, 5, 7] },
+  dim: { name: 'Diminished', steps: [0, 3, 6] },
+  aug: { name: 'Augmented', steps: [0, 4, 8] },
+  maj7: { name: 'Major 7th', steps: [0, 4, 7, 11] },
+  min7: { name: 'Minor 7th', steps: [0, 3, 7, 10] },
+  dom7: { name: 'Dominant 7th', steps: [0, 4, 7, 10] },
+}
+export const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'] as const
+/** The OKLCH hue of the note C: red, a convention (Scriabin's C was red too), so chord colours can carry note names. */
+export const C_HUE = 29
+const INTERVAL_NAMES = ['Root', 'Minor 2nd', 'Major 2nd', 'Minor 3rd', 'Major 3rd', '4th', 'Flat 5th', '5th', 'Sharp 5th', 'Major 6th', 'Minor 7th', 'Major 7th']
+/** Where a note sits on the wheel, in 30° steps from C. */
+const wheelStep = (semitone: number, circle: NoteCircle) => { const pc = ((semitone % 12) + 12) % 12; return circle === 'fifths' ? (pc * 7) % 12 : pc }
+/** The note nearest a hue, as semitones above C. ×7 undoes itself mod 12, so the circle of fifths reads back the same way. */
+export function noteOfHue(h: number, circle: NoteCircle = 'fifths'): number {
+  const step = ((Math.round((h - C_HUE) / 30) % 12) + 12) % 12
+  return circle === 'fifths' ? (step * 7) % 12 : step
+}
 
 export interface Recipe {
   readonly rule: Rule
@@ -33,10 +62,16 @@ export interface Recipe {
   readonly dark?: number
   /** Share of the most chroma each colour can hold, 0 to 1. */
   readonly strength?: number
+  /** Chord: which chord, the note order round the wheel, and the inversion (which note is the bass, so the darkest). */
+  readonly chord?: ChordType
+  readonly circle?: NoteCircle
+  readonly inversion?: number
+  /** Mood flow: the path through feeling, 1 to 4 stations of [warm, heavy, active] (Ou et al. 2018's scales). */
+  readonly path?: readonly Station[]
 }
 
 export const RULE_NAMES: Record<Rule, string> = {
-  'value-plan': 'Value plan', sunflower: 'Sunflower', harmony: 'Harmony', data: 'Chart colours', 'value-series': 'Value series', accent: 'Accent set',
+  'value-plan': 'Value plan', sunflower: 'Sunflower', harmony: 'Harmony', data: 'Chart colours', 'value-series': 'Value series', accent: 'Accent set', chord: 'Chord', mood: 'Mood flow',
 }
 
 const norm = (h: number) => ((h % 360) + 360) % 360
@@ -120,6 +155,38 @@ function harmony(r: Recipe, base: number, rand: () => number, gamut: Gamut): Pla
   return steps(r.n, r.light ?? 92, r.dark ?? 25).map((v, i) => {
     const lap = Math.floor(i / k)
     return { lch: at(v, base + (offs[(i + start) % k] ?? 0) + (lap % 2 ? -1 : 1) * 8 * Math.ceil(lap / 2), share, gamut, calm) }
+  })
+}
+
+/**
+ * A chord as colours (research note 14). Voicing is value: the notes from the bass up get values from dark to light, so
+ * lighter always sounds higher (the best-supported pairing of sight and sound). An inversion moves the lowest notes up an
+ * octave, so another note becomes the bass and the darkest colour. Chroma is loudness. Hue as the note name is an
+ * analogy with no evidence behind it: 30° per step, round the circle of fifths unless asked otherwise. More colours than
+ * notes double the chord an octave up (same hues, lighter); fewer drop the top notes.
+ */
+function chordPlan(r: Recipe, base: number, gamut: Gamut): Plan {
+  const tones = CHORDS[r.chord ?? 'major'].steps
+  const circle = r.circle ?? 'fifths'
+  const k = Math.max(0, Math.min(tones.length - 1, Math.round(r.inversion ?? 0)))
+  const voiced = [...tones.slice(k), ...tones.slice(0, k).map((t) => t + 12)]
+  const notes = Array.from({ length: r.n }, (_, j) => (voiced[j % voiced.length] ?? 0) + 12 * Math.floor(j / voiced.length))
+  const rootNote = noteOfHue(base, circle)
+  const vals = steps(r.n, r.dark ?? 22, r.light ?? 92)
+  const share = r.strength ?? 0.7
+  return notes.map((s, j) => {
+    const pc = ((s % 12) + 12) % 12
+    const octave = j >= voiced.length ? ' (octave up)' : ''
+    return { lch: at(vals[j] ?? 50, base + 30 * wheelStep(s, circle), share, gamut, calm), role: `${INTERVAL_NAMES[pc] ?? 'Note'} · ${NOTE_NAMES[(rootNote + pc) % 12] ?? ''}${octave}` }
+  })
+}
+
+/** Mood flow: colours along a path through feeling, each named by how it reads (only the scales it leans on). */
+function moodPlan(r: Recipe, base: number, gamut: Gamut): Plan {
+  const word = (v: number, hi: string, lo: string) => (v > 0.5 ? hi : v < -0.5 ? lo : '')
+  return moodFlow(r.path ?? DEFAULT_PATH, r.n, gamut, base).map((c) => {
+    const words = [word(c.got.warm, 'warm', 'cool'), word(c.got.heavy, 'heavy', 'light'), word(c.got.active, 'active', 'passive')].filter(Boolean)
+    return { lch: c.lch, role: `${words.length ? words.join(', ') : 'neutral'}${c.reached ? '' : ' (closest reachable)'}` }
   })
 }
 
@@ -236,6 +303,8 @@ export function generate(r: Recipe, gamut: Gamut = 'srgb', locked: readonly (Swa
       break
     case 'value-series': plan = valueSeries(rr, base, gamut); break
     case 'accent': plan = accentSet(base, r.strength ?? 0.95, gamut); break
+    case 'chord': plan = chordPlan(rr, base, gamut); break
+    case 'mood': plan = moodPlan(rr, base, gamut); break
   }
   const made = plan.map((p, i) => locked[i] ?? makeSwatch(p.lch, gamut, '', p.role))
   return renamed(made, locked)
@@ -261,16 +330,18 @@ export function ruleNote(r: Recipe): { sentence: string; grade: 'A' | 'B' | 'C' 
           : `Hues cycle through ${k} families, spaced by the golden angle.`
       return { sentence: `Value carries shape and depth, so values are planned first and step evenly from light to dark. ${hues}`, grade: 'A' }
     }
-    case 'sunflower': return { sentence: 'Spread with the golden angle, the rule sunflowers use to pack seeds without gaps. It spaces colours evenly; it does not make them prettier by itself.', grade: 'maths' }
+    case 'sunflower': return { sentence: 'Spread by the golden angle, the turn between seeds in a sunflower head (Vogel 1979). Hues never clump, for any number of colours, though even in hue angle is not the same as equally different to the eye. It does not make them prettier by itself.', grade: 'maths' }
     case 'harmony': return { sentence: `${(r.scheme ?? 'analogous')[0]?.toUpperCase()}${(r.scheme ?? 'analogous').slice(1)} is a colour-wheel tradition. In lab studies, similar hues with a clear light–dark step were rated most harmonious. In two screen studies, strong opposite hues and triads were rated lower than neighbouring hues; muted opposites can still work, and one large Budapest study rated near-opposite pairs well. Split and square sets were not tested. Opposite hues do make a colour stand out.`, grade: r.scheme === 'analogous' || r.scheme === undefined ? 'B' : 'tradition' }
     case 'data': return r.data === 'categorical' || r.data === undefined
       ? { sentence: 'Each new colour is picked to be far from the others, for normal and red–green colour-blind viewers at once. Colorgorical picks far-apart colours in a similar way; Paul Tol checks colour-blind views.', grade: 'A' }
       : r.data === 'diverging'
         ? { sentence: 'Two hues meet at a light middle, and lightness falls toward both ends, as in ColorBrewer\'s diverging sets. In grayscale the two sides look alike, so the hues tell them apart.', grade: 'A' }
-        : { sentence: 'Lightness changes steadily, so order reads even in grayscale, as ColorBrewer and viridis do.', grade: 'A' }
+        : { sentence: 'Lightness changes steadily, so order still reads in grayscale, as ColorBrewer and viridis do.', grade: 'A' }
     case 'value-series': return { sentence: 'Warm light, cool shadow: lights lean toward orange and shadows toward blue. It follows daylight (sun warm, sky blue) but flips under other light.'
-      + (isBlueHue(r.hue ?? mulberry32(r.seed)() * 360) ? ' With a blue base the lights keep the base hue, because blue already looks more purple as it gets lighter (Hung & Berns 1995).' : ''), grade: 'B' }
-    case 'accent': return { sentence: 'Mostly calm neutrals with one loud accent opposite in hue: the accent draws the eye because it is the one different thing. The 60-30-10 split is a rule of thumb with no study behind it.', grade: 'tradition' }
+      + (isBlueHue(r.hue ?? mulberry32(r.seed)() * 360) ? ' With a blue base the lights keep the base hue: at a fixed hue angle, blue looks more purple as it moves toward white (data: Hung & Berns 1995). OKLab halves this drift but does not remove it (our check of their data).' : ''), grade: 'B' }
+    case 'chord': return { sentence: `${CHORDS[r.chord ?? 'major'].name} chord as colours. The lowest note is the darkest and each note up is lighter: people across many studies match higher pitch to lighter colours. The Muted to vivid slider is the volume: more vivid for louder, with some support. Hue as the note name is an analogy, not a finding${(r.circle ?? 'fifths') === 'fifths' ? '; round the circle of fifths, related notes sit on neighbouring hues (Scriabin’s order)' : ''}.`, grade: 'C' }
+    case 'mood': return { sentence: 'A path through how colours read: warm to cool, heavy to light, active to passive, in order, like a film’s colour script. Heaviness follows value exactly; warmth and activity pick hue and chroma. The scales are from Ou et al. (2018). They describe how people label colours, not how they feel. They were fitted to British, Chinese and Japanese viewers and tested on colour pairs with 10 groups from 9 countries, Taiwan included. For a pair, the reading was close to the mean of the two colours; the app uses the mean for longer palettes too.', grade: 'B' }
+    case 'accent': return { sentence: 'Mostly quiet neutrals with one loud accent opposite in hue: the accent draws the eye because it is the one different thing. The 60-30-10 split is a rule of thumb that no study supports.', grade: 'tradition' }
   }
 }
 

@@ -1,9 +1,11 @@
 // The palette file every app reads and writes, plus pasting colours in and sharing a palette as a link.
 import type { Recipe } from './generate'
-import { renamed } from './generate'
+import { cleanPath } from './mood'
+import { CHORDS, renamed } from './generate'
 import { isHex, oklchToRgb, parseHex, rgbToOklch, toHex } from './spaces'
 import { fit } from './gamut'
 import type { Gamut, Hex, Swatch } from './types'
+import { normalShares } from './composition'
 
 export const PALETTE_SCHEMA = 'color-studio/palette'
 export const PALETTE_VERSION = 1
@@ -15,6 +17,8 @@ export interface PaletteColor {
   /** OKLCH (hue null when grey). Present when the colour is outside sRGB (Display P3), so it is kept exactly. */
   readonly oklch?: readonly [number, number, number | null]
   readonly locked?: boolean
+  /** The colour's share of the picture (0..1). Kept only when every colour in the file has one. */
+  readonly share?: number
 }
 
 export interface PaletteDoc {
@@ -32,7 +36,7 @@ export type Parsed = { ok: true; doc: PaletteDoc; note?: string } | { ok: false;
 /** Most colours a palette holds. */
 export const MAX_COLORS = 64
 
-const RULES: readonly Recipe['rule'][] = ['value-plan', 'sunflower', 'harmony', 'data', 'value-series', 'accent']
+const RULES: readonly Recipe['rule'][] = ['value-plan', 'sunflower', 'harmony', 'data', 'value-series', 'accent', 'chord', 'mood']
 const SCHEMES: readonly string[] = ['analogous', 'complementary', 'split', 'triad', 'square']
 const DATA_KINDS: readonly string[] = ['categorical', 'sequential', 'diverging']
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
@@ -55,6 +59,11 @@ export function cleanRecipe(raw: unknown): { recipe?: Recipe; unknown?: string }
   if (num(o.light, 0, 100)) r.light = o.light
   if (num(o.dark, 0, 100)) r.dark = o.dark
   if (num(o.strength, 0, 1)) r.strength = o.strength
+  if (typeof o.chord === 'string' && Object.hasOwn(CHORDS, o.chord)) r.chord = o.chord
+  if (o.circle === 'fifths' || o.circle === 'chromatic') r.circle = o.circle
+  if (num(o.inversion, 0, 3)) r.inversion = Math.round(o.inversion)
+  const path = cleanPath(o.path)
+  if (path) r.path = path
   return { recipe: r as unknown as Recipe }
 }
 
@@ -74,8 +83,9 @@ const cutNote = (n: number) => (n > MAX_COLORS ? `Only the first ${MAX_COLORS} o
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4
 
 /** A palette as a file. */
-export function toDoc(list: readonly Swatch[], o: { name?: string; gamut?: Gamut; recipe?: Recipe; locked?: readonly boolean[] } = {}): PaletteDoc {
+export function toDoc(list: readonly Swatch[], o: { name?: string; gamut?: Gamut; recipe?: Recipe; locked?: readonly boolean[]; shares?: readonly number[] } = {}): PaletteDoc {
   const gamut = o.gamut ?? 'srgb'
+  const shares = o.shares && o.shares.length === list.length ? normalShares(o.shares) : null
   const colors = list.map((s, i): PaletteColor => {
     const wide = gamut !== 'srgb' && toHex(oklchToRgb(s.lch)) !== s.hex
     return {
@@ -84,6 +94,7 @@ export function toDoc(list: readonly Swatch[], o: { name?: string; gamut?: Gamut
       ...(s.role ? { role: s.role } : {}),
       ...(wide ? { oklch: [r4(s.lch.l), r4(s.lch.c), Number.isFinite(s.lch.h) ? r4(s.lch.h) : null] as const } : {}),
       ...(o.locked?.[i] ? { locked: true } : {}),
+      ...(shares ? { share: r4(shares[i] ?? 0) } : {}),
     }
   })
   return { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: o.name ?? 'Palette', gamut, colors, ...(o.recipe ? { recipe: o.recipe } : {}) }
@@ -121,13 +132,14 @@ function checkDoc(o: Record<string, unknown>): Parsed {
       ...(typeof cc.role === 'string' ? { role: cc.role.slice(0, 60) } : {}),
       ...(ok && w ? { oklch: [w[0] as number, w[1] as number, typeof w[2] === 'number' ? w[2] : null] as const } : {}),
       ...(cc.locked === true ? { locked: true } : {}),
+      ...(num(cc.share, 0, 1) ? { share: cc.share } : {}),
     })
   }
   const gamut: Gamut = o.gamut === 'p3' ? 'p3' : 'srgb'
   const { recipe, unknown } = cleanRecipe(o.recipe)
   return {
     ok: true,
-    doc: { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: typeof o.name === 'string' ? o.name.slice(0, 80) : 'Palette', gamut, colors: colors.slice(0, MAX_COLORS), ...(recipe ? { recipe } : {}) },
+    doc: { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: typeof o.name === 'string' ? o.name.slice(0, 80) : 'Palette', gamut, colors: wholeShares(colors.slice(0, MAX_COLORS)), ...(recipe ? { recipe } : {}) },
     ...notes(unknownNote(unknown), cutNote(colors.length)),
   }
 }
@@ -190,6 +202,8 @@ export function shareHash(doc: PaletteDoc): string {
   if (roles.replace(/~/g, '')) q.set('ro', roles)
   if (doc.colors.some((c) => c.locked)) q.set('k', doc.colors.map((c) => (c.locked ? '1' : '0')).join(''))
   if (doc.recipe) q.set('r', JSON.stringify(doc.recipe))
+  const sh = docShares(doc)
+  if (sh) q.set('w', sh.map((v) => Math.round(v * 1000) / 1000).join(','))
   return q.toString()
 }
 
@@ -204,6 +218,7 @@ export function parseShare(hash: string): PaletteDoc | null {
   const names = (q.get('c') ?? '').split('~')
   const roles = (q.get('ro') ?? '').split('~')
   const locks = q.get('k') ?? ''
+  const weights = (q.get('w') ?? '').split(',').map((x) => (x.trim() === '' ? NaN : Number(x)))
   let recipe: Recipe | undefined
   try { recipe = cleanRecipe(JSON.parse(q.get('r') ?? 'null')).recipe } catch { recipe = undefined }
   const colors = hexes.slice(0, MAX_COLORS).map((hex, i): PaletteColor => {
@@ -215,9 +230,26 @@ export function parseShare(hash: string): PaletteDoc | null {
       ...(roles[i] ? { role: roles[i]!.slice(0, 60) } : {}),
       ...(locks[i] === '1' ? { locked: true } : {}),
       ...(ok ? { oklch: [w[0] as number, w[1] as number, typeof w[2] === 'number' && Number.isFinite(w[2]) ? w[2] : null] as const } : {}),
+      ...(num(weights[i], 0, 1) ? { share: weights[i] as number } : {}),
     }
   })
-  return { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: (q.get('n') ?? 'Shared palette').slice(0, 80), gamut: q.get('g') === 'p3' ? 'p3' : 'srgb', colors, ...(recipe ? { recipe } : {}) }
+  return { schema: PALETTE_SCHEMA, version: PALETTE_VERSION, name: (q.get('n') ?? 'Shared palette').slice(0, 80), gamut: q.get('g') === 'p3' ? 'p3' : 'srgb', colors: wholeShares(colors), ...(recipe ? { recipe } : {}) }
+}
+
+/**
+ * Shares are all or nothing: kept, scaled to add up to 1, only when every colour has one and they add up to more than 0.
+ * A file with shares on some colours only (hand-edited, or cut at 64 colours) opens with none.
+ */
+function wholeShares(colors: PaletteColor[]): PaletteColor[] {
+  const all = colors.length > 0 && colors.every((c) => typeof c.share === 'number')
+  const total = all ? colors.reduce((a, c) => a + (c.share ?? 0), 0) : 0
+  if (all && total > 0) return colors.map((c) => ({ ...c, share: (c.share ?? 0) / total }))
+  return colors.map((c) => { if (c.share === undefined) return c; const { share: _drop, ...rest } = c; void _drop; return rest })
+}
+
+/** The shares in a file, one per colour, or null when it has none. */
+export function docShares(doc: PaletteDoc): number[] | null {
+  return doc.colors.length && doc.colors.every((c) => typeof c.share === 'number') ? normalShares(doc.colors.map((c) => c.share ?? 0)) : null
 }
 
 /** sRGB fallback for any OKLCH colour, for formats that only take hex. */

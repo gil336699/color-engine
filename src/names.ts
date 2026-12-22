@@ -30,6 +30,8 @@ const LIST: readonly [string, string][] = [
   ['Olive', '#7a7a35'], ['Olive drab', '#5f6538'], ['Green', '#22b14c'], ['Bright green', '#2ee85a'], ['Sage', '#9caf88'], ['Celadon', '#b1cdb0'], ['Mint', '#a8dcc0'], ['Seafoam', '#9fd9c9'],
   ['Jade', '#3f9a7d'], ['Emerald', '#1f9a64'], ['Viridian', '#2e7a66'], ['Phthalo green', '#164e3f'],
   ['Pine', '#2f5443'], ['Forest', '#2e4a2e'],
+  // Dark greens and olives: darks sit close together, so without these a dark green would be called Umber or Ink.
+  ['Dark olive', '#383d1e'], ['Black olive', '#30342a'], ['Deep forest', '#1e3016'], ['Bottle green', '#1b3a28'], ['Peat', '#2e281b'],
   // Cyans and blues
   ['Teal', '#2a8586'], ['Steel blue', '#377a9b'], ['Cyan', '#00b8d4'], ['Bright cyan', '#19e6f0'], ['Electric blue', '#2a3cff'], ['Turquoise', '#3fb8b0'], ['Aqua', '#7fd3d8'], ['Ice', '#dbeaf2'], ['Sky', '#9cc9ea'],
   ['Cerulean', '#2a8bc7'], ['Azure', '#3a7fe0'], ['Cornflower', '#6a8ed8'], ['Cobalt', '#2f5fb3'],

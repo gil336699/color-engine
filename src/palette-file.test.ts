@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { generate } from './generate'
-import { docSwatches, parsePalette, parseShare, shareHash, toDoc, PALETTE_SCHEMA } from './palette-file'
-import { parseHex, rgbToOklch } from './spaces'
+import { cleanRecipe, docShares, docSwatches, parsePalette, parseShare, shareHash, toDoc, PALETTE_SCHEMA } from './palette-file'
+import { oklchToRgb, parseHex, rgbToOklch, toHex } from './spaces'
 
 describe('palette file', () => {
   const list = generate({ rule: 'value-plan', seed: 255, n: 5 })
@@ -98,5 +98,49 @@ describe('palette file', () => {
     expect(p.ok && p.doc.name).not.toMatch(/Columns/)
     const q = parsePalette('GIMP Palette\nChannels: RGBA\nName: Y\n#\n10 20 30 255\tA\n')
     expect(q.ok && q.doc.colors[0]?.name).toBe('A')
+  })
+})
+
+describe('shares in files and links', () => {
+  const sw = [{ l: 0.9, c: 0.02, h: 90 }, { l: 0.5, c: 0.1, h: 30 }, { l: 0.3, c: 0.05, h: 250 }].map((lch) => ({ lch, hex: toHex(oklchToRgb(lch)), name: '' }))
+  it('a file keeps the shares, scaled to add up to 1', () => {
+    const doc = toDoc(sw, { shares: [6, 3, 1] })
+    const back = parsePalette(JSON.stringify(doc))
+    expect(back.ok).toBe(true)
+    if (!back.ok) return
+    const got = docShares(back.doc) ?? []
+    ;[0.6, 0.3, 0.1].forEach((v, i) => expect(got[i]).toBeCloseTo(v, 12))
+  })
+  it('a file with shares on only some colours opens with none', () => {
+    const doc = toDoc(sw, { shares: [6, 3, 1] })
+    const broken = { ...doc, colors: doc.colors.map((c, i) => (i === 1 ? { hex: c.hex } : c)) }
+    const back = parsePalette(JSON.stringify(broken))
+    expect(back.ok && docShares(back.doc)).toBe(null)
+    expect(back.ok && back.doc.colors.some((c) => 'share' in c)).toBe(false)
+  })
+  it('a file from 0.1 with no shares still opens', () => {
+    const back = parsePalette(JSON.stringify(toDoc(sw)))
+    expect(back.ok && docShares(back.doc)).toBe(null)
+  })
+  it('a share link carries the shares', () => {
+    const doc = toDoc(sw, { shares: [0.618, 0.236, 0.146] })
+    const back = parseShare(shareHash(doc))
+    expect(back && docShares(back)?.map((v) => Math.round(v * 1000))).toEqual([618, 236, 146])
+  })
+})
+
+
+describe('chord recipes in files and links', () => {
+  it('keep their chord, note circle and inversion', () => {
+    const recipe = { rule: 'chord' as const, seed: 5, n: 4, chord: 'min7' as const, circle: 'chromatic' as const, inversion: 2 }
+    const colors = generate(recipe)
+    const doc = toDoc(colors, { recipe })
+    const back = parsePalette(JSON.stringify(doc))
+    expect(back.ok && back.doc.recipe).toEqual(recipe)
+    expect(parseShare(shareHash(doc))?.recipe).toEqual(recipe)
+  })
+  it('drop chord fields that make no sense, and keep the rest', () => {
+    const r = cleanRecipe({ rule: 'chord', seed: 1, n: 3, chord: 'toString', circle: 'spiral', inversion: 9 }).recipe
+    expect(r).toEqual({ rule: 'chord', seed: 1, n: 3 })
   })
 })

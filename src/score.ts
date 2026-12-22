@@ -33,7 +33,6 @@ export interface Reason {
 export const JND = 0.02
 
 const rgbOf = (s: Swatch): Rgb => parseHex(s.hex) ?? fit(s.lch)
-const steps = (d: number) => Math.round(d / JND)
 const fmt = (v: number, d = 2) => v.toFixed(d)
 
 /** Pairs a palette keeps close on purpose: a background and the surface of a card on it. */
@@ -93,9 +92,9 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: Sc
     id: 'value-range', label: 'Value range', value: hi - lo, text: `${Math.round(hi)} → ${Math.round(lo)}`,
     verdict: list.length < 2 ? 'info' : verdict(hi - lo, 50, 30),
     sentence: hi - lo >= 30
-      ? `Values run from ${Math.round(hi)} to ${Math.round(lo)}. A wide light-to-dark range makes shapes read, and it was liked more in several studies.`
+      ? `Values run from ${Math.round(hi)} to ${Math.round(lo)}. A wide light-to-dark range makes shapes read.`
       : `Values only run from ${Math.round(hi)} to ${Math.round(lo)}. Shapes will be hard to read; widen the range from light to dark.`,
-    grade: 'A', source: 'Livingstone 2002; Schloss & Palmer 2011; O\'Donovan et al. 2011',
+    grade: 'A', source: 'Livingstone 2002',
   })
 
   if (list.length >= 2) {
@@ -129,7 +128,7 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: Sc
     const n = closest(list, 'normal')
     out.push({
       id: 'distinct', label: 'Closest pair', value: n.d, text: fmt(n.d), verdict: verdict(n.d, 0.08, 0.04), pair: n.pair,
-      sentence: `The closest pair, ${name(n.pair[0])} and ${name(n.pair[1])}, are ${fmt(n.d)} apart, about ${steps(n.d)} just-noticeable steps.${n.d < JND ? ' They are less than one just-noticeable step apart. Most people will see them as the same colour.' : n.d < 0.04 ? ' Side by side they can be told apart, but not in small marks or far apart.' : ''}${quietNote}`,
+      sentence: `The closest pair, ${name(n.pair[0])} and ${name(n.pair[1])}, are ${fmt(n.d)} apart (one just-noticeable step is about 0.02).${n.d < JND ? ' They are less than one just-noticeable step apart. Most people will see them as the same colour.' : n.d < 0.04 ? ' Side by side they can be told apart, but not in small marks or far apart.' : ''}${quietNote}`,
       grade: 'standard', source: 'ΔEOK, CSS Color 4 (one step ≈ 0.02)',
     })
 
@@ -201,11 +200,11 @@ export function scorePalette(list: readonly Swatch[], use: Use = 'any', opts: Sc
   const w = feelingWords(f)
   const signed = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`
   out.push({
-    id: 'feeling', label: 'Feels', value: f.active, text: [w.warm, w.heavy, w.active].filter((x) => !x.startsWith('neither')).join(', ') || 'in between', verdict: 'info',
+    id: 'feeling', label: 'Reads as', value: f.active, text: [w.warm, w.heavy, w.active].filter((x) => !x.startsWith('neither')).join(', ') || 'neutral', verdict: 'info',
     sentence: `On average it reads ${w.warm} (${signed(f.warm)}), ${w.heavy} (${signed(f.heavy)}) and ${w.active} (${signed(f.active)}).`
       + (f.chromaSpread > 40 ? ' With such different chromas, it may read a little warmer and more active than this.' : '')
       + (f.beyond ? ` ${f.beyond === 1 ? 'One colour is' : `${f.beyond} colours are`} more vivid than any test colour we could check (chroma above 85), so the reading is a rough guess.` : ''),
-    grade: 'B', source: FEELING_SOURCE, population: `${FEELING_POPULATION}. Heavy–light agreed in every region tested; older viewers (over 60, in Taiwan) saw single colours as cooler and less active`,
+    grade: 'B', source: FEELING_SOURCE, population: `${FEELING_POPULATION}. darker read heavier in every group tested; older viewers (over 60, in Taiwan) saw single colours as cooler and less active`,
   })
   return out
 }

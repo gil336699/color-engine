@@ -270,7 +270,8 @@ export function printModel(text: string, o: PrintOptions): PrintModel {
     const taper = Math.min(1, (1 - l) / 0.01, (l - lMin) / 0.004)
     return Math.max(0, v * taper)
   }
-  const fit = (p: Oklch): Oklch => {
+  // Onto the sampled wall: keep hue and lightness, give up chroma. Separation targets this; `fit` below checks it prints.
+  const toWall = (p: Oklch): Oklch => {
     const l = Math.min(0.999, Math.max(lMin + 0.002, p.l))
     const w = cMax(l, p.h)
     return { l, c: Math.min(p.c, w), h: p.h }
@@ -306,7 +307,7 @@ export function printModel(text: string, o: PrintOptions): PrintModel {
   const separate = (p: Oklch): Separation => {
     const wanted = oklabToLab(oklchToOklab(p))
     const inGamut = p.l > lMin && p.l < 1 && p.c <= cMax(p.l, p.h) + 1e-3
-    const target = oklabToLab(oklchToOklab(inGamut ? p : fit(p)))
+    const target = oklabToLab(oklchToOklab(inGamut ? p : toWall(p)))
     // Black from the rule, on the grey component of the black-free solution; too dark for that, start at full black.
     const s0 = solveCmy(target, 0, [0.3, 0.3, 0.3])
     const kRule = s0.err < 0.5 ? blackFor(Math.min(s0.q[0], s0.q[1], s0.q[2])) : maxK
@@ -314,23 +315,41 @@ export function printModel(text: string, o: PrintOptions): PrintModel {
     const ks = [kRule]
     for (let k = 0; k <= maxK + 1e-9; k += 0.02) ks.push(Math.min(maxK, k))
     ks.sort((a, b) => Math.abs(a - kRule) - Math.abs(b - kRule))
-    let pick: { q: [number, number, number, number]; err: number } | null = null
-    let fallback: { q: [number, number, number, number]; err: number } | null = null
-    for (const k of ks) {
-      const s = solveCmy(target, k, [Math.max(0, s0.q[0] - k), Math.max(0, s0.q[1] - k), Math.max(0, s0.q[2] - k)])
+    type Sol = { q: [number, number, number, number]; err: number }
+    // Over the ink limit: trim C, M and Y evenly, and measure what that really prints.
+    const within = (s: Sol): Sol => {
       const sum = s.q[0] + s.q[1] + s.q[2] + s.q[3]
-      if (sum <= tac + 1e-6) {
-        if (s.err < 0.3) { pick = s; break }
-        if (!fallback || s.err < fallback.err) fallback = s
-      }
+      if (sum <= tac + 1e-6) return s
+      const f = Math.max(0, (tac - s.q[3]) / Math.max(1e-9, s.q[0] + s.q[1] + s.q[2]))
+      const q: [number, number, number, number] = [s.q[0] * f, s.q[1] * f, s.q[2] * f, s.q[3]]
+      const got = lab(q)
+      return { q, err: Math.hypot(got[0] - target[0], got[1] - target[1], got[2] - target[2]) }
     }
-    let q = (pick ?? fallback ?? s0).q
-    // Still over the ink limit (no black level worked): trim C, M and Y evenly. The colour is flagged.
-    const sum = q[0] + q[1] + q[2] + q[3]
-    if (sum > tac) { const f = Math.max(0, (tac - q[3]) / (q[0] + q[1] + q[2])); q = [q[0] * f, q[1] * f, q[2] * f, q[3]] }
+    let pick: Sol | null = null
+    let closest: Sol = within(s0)
+    for (const k of ks) {
+      // Two starts: from the black-free answer less the black, and from a mid grey (near black the first can stall).
+      for (const init of [[s0.q[0] - k, s0.q[1] - k, s0.q[2] - k], [0.6, 0.5, 0.5]] as const) {
+        const s = within(solveCmy(target, k, [Math.max(0, init[0]), Math.max(0, init[1]), Math.max(0, init[2])]))
+        if (s.err < 0.3) { pick = s; break }
+        if (s.err < closest.err) closest = s
+      }
+      if (pick) break
+    }
+    // No black level matched: the nearest that keeps to the ink limit. The colour is flagged.
+    const q = (pick ?? closest).q
     const printedLab = lab(q)
     const shift = deltaE2000(wanted, printedLab)
-    return { cmyk: q, printed: oklabToOklch(labToOklab(printedLab)), fits: inGamut && shift <= 1, shift, tac: q[0] + q[1] + q[2] + q[3] }
+    // It prints when what the press makes is within ΔE2000 1 of the colour asked for.
+    return { cmyk: q, printed: oklabToOklch(labToOklab(printedLab)), fits: shift <= 1, shift, tac: q[0] + q[1] + q[2] + q[3] }
+  }
+
+  // Into the printable gamut: onto the wall, and when the press still cannot make that exactly (near paper or black the
+  // sampled wall is a little generous), what the press makes there instead. A fitted colour always prints.
+  const fit = (p: Oklch): Oklch => {
+    const w = toWall(p)
+    const s = separate(w)
+    return s.fits ? w : s.printed
   }
 
   const mesh = () => {

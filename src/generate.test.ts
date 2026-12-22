@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { valueOf } from './spaces'
-import { at, GOLDEN_ANGLE, generate, makeSwatch, ruleNote, valuesOf, type Recipe } from './generate'
+import { at, C_HUE, GOLDEN_ANGLE, generate, makeSwatch, noteOfHue, ruleNote, valuesOf, type Recipe } from './generate'
 import { inGamut } from './gamut'
 import { contrastRatio } from './contrast'
 import { simulate } from './cvd'
@@ -69,7 +69,7 @@ describe('rule notes match what the rule does', () => {
   })
   it('diverging gets its own note: the two sides look alike in grayscale', () => {
     expect(ruleNote({ rule: 'data', seed: 1, n: 7, data: 'diverging' }).sentence).toContain('light middle')
-    expect(ruleNote({ rule: 'data', seed: 1, n: 7, data: 'sequential' }).sentence).toContain('order reads')
+    expect(ruleNote({ rule: 'data', seed: 1, n: 7, data: 'sequential' }).sentence).toContain('order still reads')
   })
 })
 
@@ -175,5 +175,46 @@ describe('value targets (note 09)', () => {
   it('the value-series note says why a blue base keeps its lights at the base hue', () => {
     expect(ruleNote({ rule: 'value-series', seed: 1, n: 7, hue: 264 }).sentence).toContain('blue base')
     expect(ruleNote({ rule: 'value-series', seed: 1, n: 7, hue: 30 }).sentence).not.toContain('blue base')
+  })
+})
+
+describe('chord', () => {
+  const base = { rule: 'chord' as const, seed: 1, hue: C_HUE, strength: 0.6 }
+  const hueOf = (sw: { lch: { h: number } }) => Math.round(sw.lch.h)
+  it('voices a major triad from dark (root) to light, round the circle of fifths', () => {
+    const p = generate({ ...base, n: 3, chord: 'major' })
+    // C major on the fifths circle: C at 29°, E four fifths round (+120°), G one fifth round (+30°).
+    expect(p.map(hueOf)).toEqual([29, 149, 59])
+    expect(p.map((c) => c.role)).toEqual(['Root · C', 'Major 3rd · E', '5th · G'])
+    const v = p.map((c) => valueOf(c.lch))
+    expect(v[0]).toBeLessThan(v[1] ?? 0)
+    expect(v[1]).toBeLessThan(v[2] ?? 0)
+  })
+  it('an inversion makes another note the bass, so the darkest colour', () => {
+    const p = generate({ ...base, n: 3, chord: 'major', inversion: 1 })
+    expect(p[0]?.role).toBe('Major 3rd · E')
+    expect(hueOf(p[0]!)).toBe(149)
+    expect(p[2]?.role).toBe('Root · C')
+  })
+  it('the chromatic circle puts one semitone per 30°', () => {
+    const p = generate({ ...base, n: 3, chord: 'minor', circle: 'chromatic' })
+    expect(p.map(hueOf)).toEqual([29, 119, 239])
+    expect(p.map((c) => c.role)).toEqual(['Root · C', 'Minor 3rd · E♭', '5th · G'])
+  })
+  it('more colours than notes double the chord an octave up: same hue, lighter', () => {
+    const p = generate({ ...base, n: 5, chord: 'major' })
+    expect(hueOf(p[3]!)).toBe(hueOf(p[0]!))
+    expect(valueOf(p[3]!.lch)).toBeGreaterThan(valueOf(p[0]!.lch))
+    expect(p[3]?.role).toBe('Root · C (octave up)')
+  })
+  it('names the root from any hue, and reads the fifths circle back the same way', () => {
+    expect(noteOfHue(C_HUE)).toBe(0)
+    expect(noteOfHue(C_HUE + 30)).toBe(7) // one fifth round: G
+    expect(noteOfHue(C_HUE + 30, 'chromatic')).toBe(1) // one semitone round: C♯
+    expect(noteOfHue(C_HUE + 360 + 4)).toBe(0)
+  })
+  it('says hue as note name is an analogy', () => {
+    expect(ruleNote({ ...base, n: 3 }).sentence).toMatch(/analogy, not a finding/)
+    expect(ruleNote({ ...base, n: 3 }).grade).toBe('C')
   })
 })

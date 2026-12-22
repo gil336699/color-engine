@@ -36,3 +36,15 @@ describe('colour names', () => {
     expect(namesFor([lch('#2f5fb3'), lch('#1943cd')])[1]).not.toBe('Violet')
   })
 })
+
+describe('dark colours keep their hue in their names', () => {
+  it('a dark green and a dark olive are named as greens, not as browns or black', () => {
+    const green = nameOf(rgbToOklch(parseHex('#213011') ?? [0, 0, 0]))
+    const olive = nameOf(rgbToOklch(parseHex('#323728') ?? [0, 0, 0]))
+    expect(['Umber', 'Ink', 'Charcoal', 'Lamp black']).not.toContain(green)
+    expect(['Umber', 'Ink', 'Charcoal', 'Lamp black']).not.toContain(olive)
+    expect(green).toMatch(/forest|green|olive|pine/i)
+    expect(olive).toMatch(/olive|green|moss/i)
+  })
+})
+

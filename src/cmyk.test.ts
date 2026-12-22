@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { lightnessFor } from './spaces'
 import { describe, expect, it } from 'vitest'
 import { forwardModel, parseCgats, printModel, readPressData } from './cmyk'
 import { deltaE2000 } from './difference'
@@ -47,6 +48,18 @@ describe('forward model (CMYK → Lab)', () => {
 
 describe('print model', () => {
   const m = printModel(F51, { name: 'FOGRA51', tacPercent: 300, maxKPercent: 96 })
+  it('dark colours get black ink, and a fitted colour always prints (a painter’s value-15 shadow)', () => {
+    for (const h of [131, 161, 234, 30]) {
+      for (const v of [10, 15]) {
+        const p = { l: lightnessFor({ l: 0.3, c: 0.045, h }, v), c: 0.045, h }
+        const s = m.separate(p)
+        expect(s.cmyk[3], `hue ${h}, value ${v}: black`).toBeGreaterThan(0.8)
+        expect(s.tac).toBeLessThanOrEqual(3 + 1e-6)
+        const f = m.separate(m.fit(p))
+        expect(f.fits, `hue ${h}, value ${v}: fitted colour prints`).toBe(true)
+      }
+    }
+  })
   it('relative colorimetric: paper is white', () => {
     const l = m.lab([0, 0, 0, 0])
     expect(l[0]).toBeCloseTo(100, 6)
