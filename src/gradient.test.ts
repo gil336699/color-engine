@@ -103,6 +103,13 @@ describe('gradient files', () => {
     expect(stops[0]).toBe('#1d3557')
     expect(stops[4]).toBe('#f1faee')
   })
+  it('SVG labels: each hex once, with the name above it only when the colour has one', () => {
+    const named = { ...p, colors: p.colors.map((c, i) => ({ ...c, name: i === 0 ? 'Navy' : '' })) }
+    const svg = toSvgGradient(named, { space: 'oklab' })
+    for (const c of named.colors) expect(svg.split(c.hex.toUpperCase()).length - 1).toBe(1)
+    expect(svg).toContain('>Navy</text>')
+    expect(svg).not.toMatch(/#[0-9a-f]{6} #[0-9A-F]{6}/)
+  })
 })
 
 describe('blueDrift (Hung & Berns 1995)', () => {

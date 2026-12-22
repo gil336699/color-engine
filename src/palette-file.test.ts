@@ -30,6 +30,16 @@ describe('palette file', () => {
     expect(hexes('["#eceff2", "#deaca1"]')).toEqual(['#eceff2', '#deaca1'])
     expect(hexes('GIMP Palette\nName: X\n#\n236 239 242\tMist\n 87 150 129\tJade\n')).toEqual(['#eceff2', '#579681'])
   })
+  it('keeps codes made only of letters in Coolors links, and reads #rgb and #rrggbbaa', () => {
+    const hexes = (t: string) => { const p = parsePalette(t); return p.ok ? p.doc.colors.map((c) => c.hex) : p.error }
+    expect(hexes('https://coolors.co/ffffff-000000-ff0000-00ff00-0000ff')).toEqual(['#ffffff', '#000000', '#ff0000', '#00ff00', '#0000ff'])
+    expect(hexes('https://coolors.co/palette/eeeeee-dddddd-264653-abcdef')).toEqual(['#eeeeee', '#dddddd', '#264653', '#abcdef'])
+    expect(hexes('#fff #0a8 #11223380')).toEqual(['#ffffff', '#00aa88', '#112233'])
+    const p = parsePalette('#11223380 #445566')
+    expect(p.ok && p.note).toMatch(/Transparency/)
+    // A word made of a-f in a sentence is still not a colour.
+    expect(hexes('the facade is #3a7bd5 and #123456')).toEqual(['#3a7bd5', '#123456'])
+  })
   it('keeps GIMP colour names, and says when colours past 64 are left out', () => {
     const p = parsePalette('GIMP Palette\nName: X\n#\n236 239 242\tMist\n 87 150 129\tUntitled\n')
     expect(p.ok && p.doc.colors.map((c) => c.name)).toEqual(['Mist', undefined])

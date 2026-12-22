@@ -178,14 +178,23 @@ export function parsePalette(text: string): Parsed {
     }
     if (hexes.length) return { ok: true, doc: docOf(hexes, name, names), ...notes(cutNote(hexes.length)) }
   }
-  const found = t.match(/(?:#|\b)[0-9a-f]{6}\b/gi) ?? []
+  // Links (coolors.co/…, coolors.co/palette/…) lose their address first, so only the codes after the last / are left.
+  const u = t.replace(/https?:\/\/(?:[^\s/]+\/)+/gi, ' ')
+  // #rrggbbaa (alpha dropped), #rrggbb or a bare rrggbb, and the short #rgb.
+  const HEX = /#[0-9a-f]{8}\b|(?:#|\b)[0-9a-f]{6}\b|#[0-9a-f]{3}\b/gi
+  const found = u.match(HEX) ?? []
   // A bare six-letter word made only of a–f ("decade", "facade") is a word, not a colour, unless the text is nothing
   // but hex codes. With a # or a digit in it, it is a colour.
-  const onlyHex = t.replace(/(?:#|\b)[0-9a-f]{6}\b/gi, '').replace(/https?:\/\/\S*?(?=[0-9a-f]{6})/gi, '').replace(/[\s,;\-"'[\]()]/g, '') === ''
+  const onlyHex = u.replace(HEX, '').replace(/[\s,;\-"'[\]()]/g, '') === ''
   const kept = found.filter((h) => h.startsWith('#') || /\d/.test(h) || onlyHex)
-  const hexes = kept.map((h) => `#${h.replace('#', '').toLowerCase()}`).filter((h) => isHex(h))
+  const long = (h: string) => {
+    const x = h.replace('#', '').toLowerCase()
+    return `#${x.length === 3 ? x.replace(/./g, (c) => c + c) : x.slice(0, 6)}`
+  }
+  const hexes = kept.map(long).filter((h) => isHex(h))
   if (hexes.length === 0) return { ok: false, error: 'No colours found. Paste hex codes like #3a7bd5, a palette file or a Coolors link.' }
-  return { ok: true, doc: docOf(hexes), ...notes(cutNote(hexes.length)) }
+  const alpha = kept.some((h) => h.length === 9) ? 'Transparency (the last two digits of #rrggbbaa) was left out: a palette colour is solid.' : undefined
+  return { ok: true, doc: docOf(hexes), ...notes(cutNote(hexes.length), alpha) }
 }
 
 /** A palette as the text after # in a link: colours, name, gamut, wide colours and the recipe. */

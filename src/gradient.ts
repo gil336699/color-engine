@@ -143,12 +143,13 @@ export function toSvgGradient(p: ExportPalette, o: GradientOptions & { widthMm?:
   const stops = p.colors.map((s) => s.lch)
   const hexes = stops.length >= 2 ? gradientHexes(stops, samples, space, p.gamut) : p.colors.map((s) => s.hex)
   const stopTags = hexes.map((c, i) => `<stop offset="${hexes.length > 1 ? +(i / (hexes.length - 1)).toFixed(4) : 0}" stop-color="${c}"/>`).join('')
-  const W = w + pad * 2, H = h + pad * 2 + 14
+  // Each stop is labelled on two lines (its name if it has one, then its hex), so neighbouring labels stay apart.
+  const W = w + pad * 2, H = h + pad * 2 + 17
   const font = 'font-family="Helvetica Neue, Helvetica, Arial, sans-serif"'
   const ticks = p.colors.map((s, i) => {
     const x = pad + (p.colors.length > 1 ? (i / (p.colors.length - 1)) * w : 0)
     const anchor = i === 0 ? 'start' : i === p.colors.length - 1 ? 'end' : 'middle'
-    return `<line x1="${x}" y1="${pad + 8 + h}" x2="${x}" y2="${pad + 10 + h}" stroke="#000" stroke-width="0.2"/><text x="${x}" y="${pad + 13.5 + h}" font-size="2.4" text-anchor="${anchor}">${esc(s.name || s.hex)} ${s.hex.toUpperCase()}</text>`
+    return `<line x1="${x}" y1="${pad + 8 + h}" x2="${x}" y2="${pad + 10 + h}" stroke="#000" stroke-width="0.2"/>${s.name ? `<text x="${x}" y="${pad + 13.5 + h}" font-size="2.4" text-anchor="${anchor}">${esc(s.name)}</text>` : ''}<text x="${x}" y="${pad + (s.name ? 16.6 : 13.5) + h}" font-size="2.2" text-anchor="${anchor}" fill="#555">${s.hex.toUpperCase()}</text>`
   }).join('\n')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}" ${font}>\n`
     + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">${stopTags}</linearGradient></defs>\n`

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 2026-12-22
+
+- Coolors links keep codes made only of letters: `https://coolors.co/ffffff-000000-…` opened without its white, and `…/palette/eeeeee-dddddd-…` lost both greys. The link's address is now removed before the codes are read.
+- Pasted text also reads `#rgb` and `#rrggbbaa`. Transparency is left out, with a note saying so.
+- The gradient SVG labels each stop on two lines, its name (when it has one) above its hex, so the hex no longer prints twice and neighbouring labels stay apart.
+
 ## 0.3.0 2026-12-22
 
 - Procreate swatches: `toProcreate` writes a `.swatches` file (a ZIP holding `Swatches.json`) with up to 30 colours as hue, saturation and brightness in sRGB. Procreate keeps colours, not names.
