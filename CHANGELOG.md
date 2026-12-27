@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 2026-12-27
+
+- **Curves** (`curves.ts`): a palette read as four curves, value, hue, chroma and share, from its lightest colour to its darkest. `applyCurves` works the result out from the colours it is given and never changes them, so a curve at strength 0 gives them back exactly. Laws: same, even, water depth (the same fraction of the light at each step), growth (an S-curve), exponential, Fibonacci, wave, the golden angle, and wheel schemes on a painter's, screen or OKLCH wheel. Locked colours stay, and a press's wall can be given.
+- `cleanCurves` reads curves back from a file, checked field by field; `smallestValueStep` gives the smallest value step in a palette.
+
 ## 0.3.2 2026-12-26
 
 - Categorical chart colours keep away from locked colours. `generate` left locked colours in their places but picked the others as if they were not there, so a locked brick or orange could end up next to a green that a red–green colour-blind viewer sees as the same colour. Locked colours now count as picked already. Recipes with nothing locked give the same palettes as before.
