@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 2026-12-26
+
+- Categorical chart colours keep away from locked colours. `generate` left locked colours in their places but picked the others as if they were not there, so a locked brick or orange could end up next to a green that a red–green colour-blind viewer sees as the same colour. Locked colours now count as picked already. Recipes with nothing locked give the same palettes as before.
+- `generate` takes a fourth argument, `wall`: the most chroma a press can print at a lightness and hue (a print model's `cMax`). Categorical chart colours are then picked inside it. Picked for a screen and fitted to the press afterwards, about half of the 8-colour sets had two colours a red–green colour-blind viewer cannot tell apart.
+
 ## 0.3.1 2026-12-22
 
 - Coolors links keep codes made only of letters: `https://coolors.co/ffffff-000000-…` opened without its white, and `…/palette/eeeeee-dddddd-…` lost both greys. The link's address is now removed before the codes are read.

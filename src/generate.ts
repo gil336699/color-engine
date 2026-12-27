@@ -201,18 +201,31 @@ const tripleDistance = (a: [Oklab, Oklab, Oklab], b: [Oklab, Oklab, Oklab]) => M
  * Categorical chart colours: greedy farthest-point picking from a grid of hues and four values (L* 42 to 80, kept
  * visible on black and white in the spirit of Colorgorical), each new colour as far as it can be from the picked ones
  * for normal, deutan and protan viewers at once. Dark yellows (olive) are discounted, also in Colorgorical's spirit.
+ *
+ * Locked colours count as picked already, so the rest keep away from them too. The seed still picks the first new
+ * colour, but only from the half of the grid farthest from the locked ones.
+ *
+ * With a press's `wall`, the grid holds only colours it can print. Fitting them to the press afterwards would pull
+ * colours that were far apart on a screen close together.
  */
-function categorical(r: Recipe, rand: () => number, gamut: Gamut): Plan {
+function categorical(r: Recipe, rand: () => number, gamut: Gamut, locked: readonly (Swatch | null | undefined)[], wall?: ChromaWall): Plan {
   const pool: { lch: Oklch; t: [Oklab, Oklab, Oklab]; tau: number }[] = []
   const share = r.strength ?? 0.85
   for (const v of [42, 55, 68, 80]) for (let h = 0; h < 360; h += 5) {
-    const lch = at(v, h, share, gamut, undefined, 0.24)
+    const full = at(v, h, share, gamut, undefined, 0.24)
+    const lch = wall ? { ...full, c: Math.min(full.c, wall(full.l, full.h)) } : full
     const tau = h > 70 && h < 138 && v < 60 ? 0.75 : 1
     pool.push({ lch, t: triple(lch, gamut), tau })
   }
-  const first = pool[Math.floor(rand() * pool.length)]
+  const held = locked.slice(0, r.n).flatMap((s) => (s ? [{ lch: s.lch, t: triple(s.lch, gamut), tau: 1 }] : []))
+  let starts = pool
+  if (held.length) {
+    const gap = new Map(pool.map((q) => [q, q.tau * Math.min(...held.map((p) => tripleDistance(p.t, q.t)))]))
+    starts = [...pool].sort((a, b) => (gap.get(b) ?? 0) - (gap.get(a) ?? 0)).slice(0, pool.length / 2)
+  }
+  const first = starts[Math.floor(rand() * starts.length)]
   if (!first) return []
-  const picked = [first]
+  const picked = held.length < r.n ? [...held, first] : held
   while (picked.length < r.n) {
     let best = pool[0], score = -1
     for (const q of pool) {
@@ -224,7 +237,10 @@ function categorical(r: Recipe, rand: () => number, gamut: Gamut): Plan {
     if (!best) break
     picked.push(best)
   }
-  return picked.map((p) => ({ lch: p.lch }))
+  // Locked colours stay in their places; the new ones fill the others in the order they were picked.
+  const fresh = picked.slice(held.length)
+  let next = 0
+  return Array.from({ length: r.n }, (_, i) => ({ lch: (locked[i] ?? fresh[next++] ?? first).lch }))
 }
 
 function sequential(r: Recipe, base: number, rand: () => number, gamut: Gamut): Plan {
@@ -280,11 +296,15 @@ function accentSet(base: number, strength: number, gamut: Gamut): Plan {
   ]
 }
 
+/** The most chroma at an OKLab lightness and hue, such as a press model's `cMax`. */
+export type ChromaWall = (l: number, h: number) => number
+
 /**
  * Make a palette from a recipe. Colours at locked positions stay as they are; the rest come from the recipe, and every
- * colour gets a plain name (locked colours keep theirs).
+ * colour gets a plain name (locked colours keep theirs). `wall` keeps categorical chart colours inside what a press can
+ * print, because their distances are the point; other rules can be fitted to the press afterwards.
  */
-export function generate(r: Recipe, gamut: Gamut = 'srgb', locked: readonly (Swatch | null | undefined)[] = []): Swatch[] {
+export function generate(r: Recipe, gamut: Gamut = 'srgb', locked: readonly (Swatch | null | undefined)[] = [], wall?: ChromaWall): Swatch[] {
   const rand = mulberry32(r.seed)
   const drawn = rand() * 360
   let base = r.hue ?? drawn
@@ -299,7 +319,7 @@ export function generate(r: Recipe, gamut: Gamut = 'srgb', locked: readonly (Swa
     case 'sunflower': plan = sunflower(rr, base, rand, gamut); break
     case 'harmony': plan = harmony(rr, base, rand, gamut); break
     case 'data':
-      plan = r.data === 'sequential' ? sequential(rr, base, rand, gamut) : r.data === 'diverging' ? diverging(rr, base, rand, gamut) : categorical(rr, rand, gamut)
+      plan = r.data === 'sequential' ? sequential(rr, base, rand, gamut) : r.data === 'diverging' ? diverging(rr, base, rand, gamut) : categorical(rr, rand, gamut, locked, wall)
       break
     case 'value-series': plan = valueSeries(rr, base, gamut); break
     case 'accent': plan = accentSet(base, r.strength ?? 0.95, gamut); break

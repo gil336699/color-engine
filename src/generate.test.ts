@@ -1,11 +1,14 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { valueOf } from './spaces'
 import { at, C_HUE, GOLDEN_ANGLE, generate, makeSwatch, noteOfHue, ruleNote, valuesOf, type Recipe } from './generate'
 import { inGamut } from './gamut'
 import { contrastRatio } from './contrast'
+import { printModel } from './cmyk'
 import { simulate } from './cvd'
+import { scorePalette } from './score'
 import { deltaEOK } from './difference'
-import { parseHex, rgbToOklab } from './spaces'
+import { parseHex, rgbToOklab, rgbToOklch } from './spaces'
 import type { Swatch } from './types'
 
 const RULES: Recipe[] = [
@@ -103,6 +106,41 @@ describe('chart colours', () => {
         expect(d).toBeGreaterThan(0.08)
       }
     }
+  })
+  it('keeps every colour as far from the locked ones, wherever they sit, and still gives new palettes', () => {
+    const lock = (hex: string) => makeSwatch(rgbToOklch(parseHex(hex) ?? [0, 0, 0]))
+    const eyes = (p: readonly Swatch[]) => p.map((s) => (['normal', 'deutan', 'protan'] as const).map((v) => rgbToOklab(simulate(rgb(s), v))))
+    const closest = (p: readonly Swatch[]) => { const e = eyes(p); return Math.min(...e.flatMap((a, i) => e.slice(i + 1).flatMap((b) => a.map((lab, k) => deltaEOK(lab, b[k]!))))) }
+    // Brick and orange failed one time in four when they only took the nearest colour's place. Greys have no hue at all.
+    const sets = [['#C8553D'], ['#E4572E'], ['#336699'], ['#FFFFFF'], ['#000000'], ['#808080'], ['#C8553D', '#336699'], ['#F6D22B', '#7B4FA0', '#1A240D']]
+    for (const hexes of sets) for (const n of [3, 6, 8]) {
+      const seen = new Set<string>()
+      for (let seed = 1; seed <= 20; seed++) {
+        // The locked colours sit at the end, with a free place before each.
+        const at: (Swatch | null)[] = Array.from({ length: n }, () => null)
+        hexes.forEach((h, k) => { at[n - 1 - k] = lock(h) })
+        const p = generate({ rule: 'data', data: 'categorical', seed, n }, 'srgb', at)
+        expect(p).toHaveLength(n)
+        at.forEach((s, i) => { if (s) expect(p[i]!.hex).toBe(s.hex) })
+        expect(closest(p), `${hexes.join()} n ${n} seed ${seed}`).toBeGreaterThan(0.08)
+        seen.add(p.map((s) => s.hex).join())
+      }
+      expect(seen.size, `${hexes.join()} n ${n}`).toBeGreaterThan(n > hexes.length ? 12 : 0)
+    }
+    expect(closest(generate({ rule: 'data', data: 'categorical', seed: 3, n: 6 }, 'srgb', [makeSwatch({ l: 0.5, c: 0, h: NaN })]))).toBeGreaterThan(0.08)
+  })
+  it('stays apart on paper too, when the press’s wall is given', () => {
+    // Uncoated paper is the hardest: it prints the least chroma. Picked for a screen and fitted afterwards, half of these failed.
+    const press = printModel(readFileSync(new URL('../test-fixtures/print-data/FOGRA52.txt', import.meta.url), 'latin1'), { name: 'FOGRA52', tacPercent: 300, maxKPercent: 96 })
+    const brick = makeSwatch(rgbToOklch(parseHex('#C8553D') ?? [0, 0, 0]))
+    for (const locked of [[], [brick]]) for (const n of [6, 8, 12]) for (let seed = 1; seed <= 4; seed++) {
+      const p = generate({ rule: 'data', data: 'categorical', seed, n }, 'srgb', locked, press.cMax).map((s, i) => (locked[i] ? s : makeSwatch(press.fit(s.lch))))
+      expect(scorePalette(p).find((r) => r.id === 'red-green')!.value, `${locked.length} locked, n ${n}, seed ${seed}`).toBeGreaterThan(0.045)
+    }
+  })
+  it('gives back only the locked colours when every place is locked', () => {
+    const all = generate({ rule: 'data', data: 'categorical', seed: 4, n: 4 })
+    expect(generate({ rule: 'data', data: 'categorical', seed: 9, n: 4 }, 'srgb', all)).toEqual(all)
   })
   it('sequential lightness falls steadily', () => {
     const v = valuesOf(generate({ rule: 'data', data: 'sequential', seed: 6, n: 7 }))
