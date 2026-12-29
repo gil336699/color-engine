@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 2026-12-28
+
+- **Names say a colour's own hue** (`names.ts`). They are chosen by `deltaEOK2`, where hue and chroma count double, and a name of another hue costs 0.04 more. By plain `deltaEOK` a teal took the name of a blue-grey as dark as it. `strays` says when a name is of another hue.
+- 38 names fill the gaps: White, Grey, Black, Purple, dark teals, dull browns and purples, bright greens. 165 in all.
+- `namesFor`: a second choice keeps the colour's hue (a green beside Sage is Jade, not Turquoise). `NAME_SLACK` is 0.06, in ΔEOK2. `nearestName` returns its distance in ΔEOK2, and `colorOfName` gives the colour a name stands for.
+- Names in files and in palettes that already have them are kept.
+
 ## 0.4.0 2026-12-27
 
 - **Curves** (`curves.ts`): a palette read as four curves, value, hue, chroma and share, from its lightest colour to its darkest. `applyCurves` works the result out from the colours it is given and never changes them, so a curve at strength 0 gives them back exactly. Laws: same, even, water depth (the same fraction of the light at each step), growth (an S-curve), exponential, Fibonacci, wave, the golden angle, and wheel schemes on a painter's, screen or OKLCH wheel. Locked colours stay, and a press's wall can be given.
